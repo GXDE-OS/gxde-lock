@@ -41,8 +41,9 @@ Item {
   signal requestQuit()
   signal errorShown()
 
-  implicitWidth: 380
-  implicitHeight: content.implicitHeight + 48
+  // Matches Greeter/PasswordCard.qml: 300 px card, 16 px padding.
+  implicitWidth: 300
+  implicitHeight: content.implicitHeight + 20 + 16
   width: Math.max(260, Math.min(implicitWidth,
     parent ? parent.width - 64 : implicitWidth))
   height: implicitHeight
@@ -131,14 +132,22 @@ Item {
 
   Component.onCompleted: focusPassword()
 
-  // Soft, translucent card. Keeping the background independent from the
-  // wallpaper makes the password field readable on both light and dark images.
+  // Same translucent, dark card as the login screen's password dialog.
   Rectangle {
     anchors.fill: parent
     radius: 8
-    color: "#b8121720"
+    color: "#99252525"
     border.width: 1
-    border.color: "#2effffff"
+    border.color: "#80000000"
+
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: 1
+      radius: 7
+      color: "transparent"
+      border.width: 1
+      border.color: "#1affffff"
+    }
   }
 
   Column {
@@ -147,26 +156,29 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
-    anchors.margins: 24
+    anchors.leftMargin: 16
+    anchors.rightMargin: 16
+    anchors.topMargin: 20
     spacing: 0
 
     UserAvatar {
       anchors.horizontalCenter: parent.horizontalCenter
-      width: 76
-      height: 76
-      radius: 14
+      width: 64
+      height: 64
+      radius: 13
       source: card.backend ? card.backend.currentUserAvatar : ""
       name: card.backend ? card.backend.currentUserDisplayName : ""
     }
 
     Text {
       width: parent.width
-      topPadding: 12
+      topPadding: 10
+      bottomPadding: 16
       text: card.backend
         ? (card.backend.currentUserDisplayName || card.backend.currentUserName)
         : ""
-      color: "#f5f8ff"
-      font.pixelSize: 18
+      color: "#ffffff"
+      font.pixelSize: 15
       font.weight: Font.Medium
       horizontalAlignment: Text.AlignHCenter
       elide: Text.ElideRight
@@ -182,11 +194,6 @@ Item {
       font.pixelSize: 11
       horizontalAlignment: Text.AlignHCenter
       renderType: Text.NativeRendering
-    }
-
-    Item {
-      width: 1
-      height: 16
     }
 
     // Power actions still require authentication; explain what the next
@@ -234,25 +241,25 @@ Item {
 
     Item {
       width: parent.width
-      height: 44
+      height: 36
 
       TextField {
         id: passwordField
 
         anchors.fill: parent
-        rightPadding: 48
-        leftPadding: 14
+        rightPadding: 40
+        leftPadding: 10
         verticalAlignment: TextInput.AlignVCenter
         placeholderText: card.backend && card.backend.lockedOut
           ? qsTr("Locked")
           : card.fingerprintListening ? qsTr("Password or fingerprint") : qsTr("Password")
-        placeholderTextColor: "#80ffffff"
-        color: "#f5f8ff"
+        placeholderTextColor: "#b2ffffff"
+        color: "#ffffff"
         selectionColor: "#0081ff"
         selectedTextColor: "#ffffff"
-        font.pixelSize: 15
+        font.pixelSize: 14
         echoMode: TextInput.Password
-        passwordCharacter: "\u25CF"
+        passwordCharacter: "\u2022"
         inputMethodHints: Qt.ImhSensitiveData
           | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         enabled: card.backend && !card.backend.authenticating
@@ -265,10 +272,10 @@ Item {
 
         background: Rectangle {
           radius: 6
-          color: passwordField.activeFocus ? "#26ffffff" : "#1affffff"
+          color: "#14ffffff"
           border.width: 1
           border.color: card.errorText.length > 0 ? card.warningColor
-            : passwordField.activeFocus ? "#66ffffff" : "#1fffffff"
+            : passwordField.activeFocus ? "#99ffffff" : "#00ffffff"
 
           Behavior on border.color {
             ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
@@ -280,9 +287,10 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: 4
         anchors.verticalCenter: parent.verticalCenter
-        width: 36
-        height: 36
+        width: 32
+        height: 28
         radius: 4
+        iconSize: 16
         iconSource: {
           const action = card.backend ? card.backend.pendingPowerAction : ""
           if (action === "reboot") return "qrc:/lock/icons/action-reboot.svg"
@@ -360,19 +368,6 @@ Item {
       }
     }
 
-    Item {
-      width: 1
-      height: 8
-    }
-
-    Text {
-      width: parent.width
-      text: qsTr("Press Enter to unlock")
-      color: "#66c9d5e8"
-      font.pixelSize: 11
-      horizontalAlignment: Text.AlignHCenter
-      renderType: Text.NativeRendering
-    }
   }
 
   SequentialAnimation {

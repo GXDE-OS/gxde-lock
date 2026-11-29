@@ -42,6 +42,11 @@ public:
     // the runtime flag gxde-lock-guard reads after a crash.
     void enableSessionIntegration();
 
+    // Clear logind's LockedHint and the runtime "locked" flag without going
+    // through SessionBaseModel::visibleChanged(), so a locker that restarts
+    // itself after unlocking does not leave the session flagged as locked.
+    void markUnlocked();
+
 signals:
     // Emitted when a successful authentication is about to perform a power
     // action instead of simply unlocking the session. The QML frontend uses

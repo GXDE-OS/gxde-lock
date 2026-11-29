@@ -14,21 +14,16 @@
 
 import QtQuick
 
+// The clock and date deliberately mirror Greeter/MainWindow.qml so the lock
+// screen looks like the login screen with its password card open.
 Item {
   id: clock
 
   property date now: new Date()
-  property real referenceHeight: 720
-  property real compact: 0
   readonly property real timeInkTop: time.inkTop
+  readonly property real timeInkHeight: time.inkHeight
 
-  function dateText(when) {
-    //: Date under the clock, without the year. A QDate::toString() format:
-    //: dddd = weekday, MMMM = month name, d = day.
-    return Qt.locale().toString(when, qsTr("dddd, MMMM d"))
-  }
-
-  implicitWidth: Math.max(time.width * time.scale, date.width)
+  implicitWidth: Math.max(time.width, date.width)
   implicitHeight: date.y + date.height
   width: implicitWidth
   height: implicitHeight
@@ -45,23 +40,21 @@ Item {
     id: time
 
     anchors.horizontalCenter: parent.horizontalCenter
-    text: Qt.formatTime(clock.now, "H:mm")
-    pixelSize: Math.max(64, Math.min(144, Math.round(clock.referenceHeight * 0.13)))
-    weight: Font.DemiBold
+    y: -inkTop
+    text: Qt.formatTime(clock.now, "hh:mm")
+    pixelSize: 48
+    weight: Font.Black
     shadowOpacity: 0.24
-    shadowOffset: 3
-    transformOrigin: Item.Top
-    scale: 1.0 - 0.4 * clock.compact
   }
 
   ShadowText {
     id: date
 
     anchors.horizontalCenter: parent.horizontalCenter
-    y: Math.round((time.inkBottom + time.pixelSize * 0.18) * time.scale - inkTop)
-    text: clock.dateText(clock.now)
-    pixelSize: Math.max(16, Math.min(28, Math.round(time.pixelSize * 0.2)))
-    weight: Font.Medium
+    y: time.inkHeight + 8 - inkTop
+    text: Qt.locale().toString(clock.now, Locale.LongFormat)
+    pixelSize: 16
+    weight: Font.Light
     shadowOpacity: 0.22
   }
 }

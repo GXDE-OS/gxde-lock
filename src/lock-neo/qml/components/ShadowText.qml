@@ -25,6 +25,7 @@ Item {
   readonly property alias font: label.font
   readonly property rect inkBounds: metrics.tightBoundingRect
   readonly property real inkTop: label.baselineOffset + inkBounds.y
+  readonly property real inkHeight: inkBounds.height
   readonly property real inkBottom: inkTop + inkBounds.height
 
   implicitWidth: label.implicitWidth + shadowOffset * 2

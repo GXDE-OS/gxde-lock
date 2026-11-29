@@ -16,6 +16,7 @@
 
 #include <QCommandLineParser>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDir>
 #include <QFileInfo>
@@ -679,24 +680,71 @@ int main(int argc, char* argv[]) {
                      unlockFadeTimer.start();
                    });
 
+  // ext-session-lock roles are tied to their wl_surface for life, so a daemon
+  // cannot reasonably reuse the windows for the next lock. Rebuilding them in
+  // the same process is not safe either: deleting a QQuickWindow that is still
+  // being composited races Qt's render thread, which then commits a final
+  // frame on the wl_surface Qt has just destroyed. The compositor answers with
+  // a fatal "invalid object" / bad viewport error, the locker dies, and after
+  // three such crashes gxde-lock-guard gives up and Super+L stops working.
+  //
+  // Restarting the daemon with exec() sidesteps both problems: the next lock
+  // runs on a fresh Wayland connection and window tree, and the guard keeps
+  // the same child process alive across the restart.
+  auto restartDaemon = [&] {
+    if (demo || !runDaemon) return;
+
+    qInfo() << "Lock cycle finished; restarting the locker daemon.";
+    if (worker) worker->markUnlocked();
+    QDBusConnection sessionBus = QDBusConnection::sessionBus();
+    const QStringList names{
+        kGxdeLockService,
+        kDeepinLockService,
+        QStringLiteral("org.freedesktop.ScreenSaver"),
+    };
+    for (const QString& name : names) sessionBus.unregisterService(name);
+    if (instanceLock) instanceLock->unlock();
+
+    // Make sure the bus has released our names before the new process tries
+    // to claim them again; otherwise it fails to register and exits.
+    if (QDBusConnectionInterface* busInterface = sessionBus.interface()) {
+      busInterface->isServiceRegistered(kGxdeLockService);
+    }
+
+    // The compositor must process unlock_and_destroy before the old Wayland
+    // connection disappears with exec(); otherwise it may still consider the
+    // session locked for this client.
+    roundtripWaylandDisplay();
+
+    const QStringList arguments = QCoreApplication::arguments();
+    QList<QByteArray> rawArguments;
+    rawArguments.reserve(arguments.size());
+    for (qsizetype i = 1; i < arguments.size(); ++i) {
+      rawArguments << arguments.at(i).toLocal8Bit();
+    }
+    gxde::lock::ExecLockScreen(QCoreApplication::applicationFilePath(),
+                               rawArguments);
+
+    // exec failed: take everything back and keep the current daemon running.
+    for (const QString& name : names) sessionBus.registerService(name);
+    if (instanceLock) instanceLock->tryLock(0);
+  };
+
   if (sessionLockIntegration) {
-    // ext-session-lock roles are tied to a wl_surface for life. Recreate the
-    // hidden windows after every completed/aborted lock cycle so the next
-    // request receives fresh surfaces instead of reusing dead roles.
     QObject::connect(sessionLockIntegration.get(),
                      &WaylandSessionLockIntegration::unlocked, &app,
                      [&] {
+                       restartDaemon();
+                       // Only reached when exec() failed: hide the dead lock
+                       // surfaces and keep guarding with this process.
                        model.setIsShow(false);
-                       destroyAll();
-                       createAll();
                      },
                      Qt::QueuedConnection);
     QObject::connect(sessionLockIntegration.get(),
                      &WaylandSessionLockIntegration::finished, &app,
                      [&] {
+                       restartDaemon();
                        model.setIsShow(false);
-                       destroyAll();
-                       createAll();
                      },
                      Qt::QueuedConnection);
   }

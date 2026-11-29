@@ -20,6 +20,7 @@ Rectangle {
 
   property string text: ""
   property url iconSource
+  property int iconSize: 20
   property string tooltip: ""
   signal clicked()
 
@@ -43,8 +44,8 @@ Rectangle {
   Image {
     anchors.centerIn: parent
     visible: button.iconSource.toString().length > 0
-    width: 20
-    height: 20
+    width: button.iconSize
+    height: button.iconSize
     source: button.iconSource
     sourceSize: Qt.size(40, 40)
   }

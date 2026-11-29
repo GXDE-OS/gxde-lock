@@ -280,6 +280,13 @@ void LockWorker::enableSessionIntegration() {
         m_logind->SetLockedHint(false);
 }
 
+void LockWorker::markUnlocked() {
+    m_fingerprint->Stop();
+    gxde::lock::MarkSessionLocked(false);
+    if (m_logind)
+        m_logind->SetLockedHint(false);
+}
+
 void LockWorker::onLogindUnlock() {
     if (!m_model->isShow())
         return;

@@ -1,3 +1,23 @@
+gxde-lock (2.0.0-gxde4) unstable; urgency=medium
+
+  * 锁屏界面样式与登录界面统一：
+    - 时钟字号、字重、时间格式（hh:mm）和日期格式
+      （Locale.LongFormat，含年份）改为与 gxdm-greeter-neo 一致；
+    - 时钟位置改为登录界面密码框打开时的 72px 顶部位置；
+    - 密码卡片尺寸、头像尺寸、字体、输入框高度和间距、
+      底部控制按钮边距改为与登录界面一致；
+    - 锁定后直接显示当前用户的密码输入状态，不再需要点击头像
+      或先经过空白时钟页。
+  * 修复解锁时锁屏进程因 Wayland 协议错误（invalid object /
+    wp_viewport）崩溃的问题：完成一次锁屏周期后由进程 exec 自身
+    重新启动，避免在同一 Wayland 连接中销毁/重建被合成器持有的
+    ext-session-lock 窗口；解锁前同步清理 logind LockedHint 与
+    运行时锁定标记，并等待 D-Bus 名称释放后再重启。
+  * 修复因此崩溃导致 gxde-lock-guard 连续三次后退出、
+    Super+L 无法再次锁屏的问题。
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 29 Nov 2026 20:10:00 +0800
+
 gxde-lock (2.0.0-gxde3) unstable; urgency=medium
 
   * 改进与GXDM的D-Bus总线兼容

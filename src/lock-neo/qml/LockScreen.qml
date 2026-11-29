@@ -40,8 +40,10 @@ Item {
   }
   property bool unlocking: false
 
-  property bool passwordStage: false
-  property real loginProgress: passwordStage ? 1.0 : 0.0
+  // The lock screen opens straight into the password stage, like the login
+  // screen with its password card already open. There is no avatar step.
+  property bool passwordStage: true
+  property real loginProgress: passwordStage && primaryScreen ? 1.0 : 0.0
   property bool mediaCardRequested: false
   property bool keyboardRequested: false
   readonly property real keyboardInset: keyboardPanel.visible
@@ -169,11 +171,7 @@ Item {
     enabled: !screen.unlocking
     onActivated: {
       if (screen.closePopups()) return
-      if (screen.passwordStage) {
-        screen.leavePasswordStage()
-      } else if (screen.testMode) {
-        screen.requestQuit()
-      }
+      if (screen.testMode) screen.requestQuit()
     }
   }
 
@@ -203,6 +201,7 @@ Item {
       screen.resetNotifications()
       screen.startReveal()
       screen.forceActiveFocus()
+      if (screen.primaryScreen) screen.enterPasswordStage()
     } else {
       screen.resetReveal()
       screen.passwordStage = false
@@ -216,7 +215,10 @@ Item {
   // owner takes keyboard focus; the old one drops back to the clock stage.
   onPrimaryScreenChanged: {
     if (screen.primaryScreen) {
-      if (screen.windowVisible) screen.forceActiveFocus()
+      if (screen.windowVisible) {
+        screen.forceActiveFocus()
+        screen.enterPasswordStage()
+      }
     } else {
       screen.closePopups()
       screen.passwordStage = false
@@ -228,7 +230,10 @@ Item {
   Component.onCompleted: {
     screen.resetNotifications()
     screen.startReveal()
-    if (screen.windowVisible) screen.forceActiveFocus()
+    if (screen.windowVisible) {
+      screen.forceActiveFocus()
+      if (screen.primaryScreen) screen.enterPasswordStage()
+    }
   }
 
   NumberAnimation {
@@ -326,7 +331,8 @@ Item {
   Clock {
     id: clock
 
-    readonly property real topY: Math.max(32, Math.round(parent.height * 0.06))
+    // Same top position as the login screen once its password card is open.
+    readonly property real topY: 72
     readonly property real clockStageY: Math.round(parent.height * 0.12
       - timeInkTop)
 
@@ -336,8 +342,6 @@ Item {
 
     anchors.horizontalCenter: parent.horizontalCenter
     y: Math.round(clockStageY + (topY - clockStageY) * screen.clockProgress)
-    referenceHeight: parent.height
-    compact: screen.clockProgress
     opacity: crowded && keyboardPanel.visible ? 1 - keyboardPanel.slide : 1
   }
 
@@ -408,12 +412,12 @@ Item {
     id: controls
 
     readonly property real revealProgress: screen.controlsProgress
-    readonly property real bottomMargin: 28
+    readonly property real bottomMargin: 12
     readonly property real hiddenY: parent.height - height / 2
     readonly property real shownY: parent.height - height - bottomMargin
 
     anchors.right: parent.right
-    anchors.rightMargin: 28
+    anchors.rightMargin: 12
     y: hiddenY + (shownY - hiddenY) * revealProgress - screen.keyboardInset
     opacity: revealProgress
     spacing: 12
@@ -498,9 +502,9 @@ Item {
 
     objectName: "mediaCard"
     anchors.right: parent.right
-    anchors.rightMargin: 28
+    anchors.rightMargin: 12
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: 28 + 32 + 16
+    anchors.bottomMargin: 12 + 32 + 16
     media: (screen.backend && screen.backend.media) || null
     audio: (screen.backend && screen.backend.audio) || null
     opacity: shown ? 1.0 : 0.0
