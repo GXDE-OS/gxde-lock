@@ -40,10 +40,11 @@ Item {
   }
   property bool unlocking: false
 
-  // The lock screen opens straight into the password stage, like the login
-  // screen with its password card already open. There is no avatar step.
-  property bool passwordStage: true
-  property real loginProgress: passwordStage && primaryScreen ? 1.0 : 0.0
+  // Start on the clock stage, like the login screen: full-screen wallpaper
+  // with the time and date in the middle. One click/key press opens the
+  // password card directly (no avatar selection step).
+  property bool passwordStage: false
+  property real loginProgress: passwordStage ? 1.0 : 0.0
   property bool mediaCardRequested: false
   property bool keyboardRequested: false
   readonly property real keyboardInset: keyboardPanel.visible
@@ -171,7 +172,11 @@ Item {
     enabled: !screen.unlocking
     onActivated: {
       if (screen.closePopups()) return
-      if (screen.testMode) screen.requestQuit()
+      if (screen.passwordStage) {
+        screen.leavePasswordStage()
+      } else if (screen.testMode) {
+        screen.requestQuit()
+      }
     }
   }
 
@@ -201,7 +206,6 @@ Item {
       screen.resetNotifications()
       screen.startReveal()
       screen.forceActiveFocus()
-      if (screen.primaryScreen) screen.enterPasswordStage()
     } else {
       screen.resetReveal()
       screen.passwordStage = false
@@ -215,10 +219,7 @@ Item {
   // owner takes keyboard focus; the old one drops back to the clock stage.
   onPrimaryScreenChanged: {
     if (screen.primaryScreen) {
-      if (screen.windowVisible) {
-        screen.forceActiveFocus()
-        screen.enterPasswordStage()
-      }
+      if (screen.windowVisible) screen.forceActiveFocus()
     } else {
       screen.closePopups()
       screen.passwordStage = false
@@ -230,10 +231,7 @@ Item {
   Component.onCompleted: {
     screen.resetNotifications()
     screen.startReveal()
-    if (screen.windowVisible) {
-      screen.forceActiveFocus()
-      if (screen.primaryScreen) screen.enterPasswordStage()
-    }
+    if (screen.windowVisible) screen.forceActiveFocus()
   }
 
   NumberAnimation {
@@ -333,8 +331,7 @@ Item {
 
     // Same top position as the login screen once its password card is open.
     readonly property real topY: 72
-    readonly property real clockStageY: Math.round(parent.height * 0.12
-      - timeInkTop)
+    readonly property real clockStageY: Math.round((parent.height - height) / 2)
 
     readonly property bool crowded: Math.round((parent.height
       - (keyboardPanel.height + keyboardPanel.screenMargin)

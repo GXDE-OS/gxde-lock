@@ -1,3 +1,13 @@
+gxde-lock (2.0.0-gxde5) unstable; urgency=medium
+
+  * 锁屏初始状态恢复为全屏壁纸 + 居中的时钟/日期，点击一次或按键后
+    才进入密码输入状态；进入后直接显示当前用户的密码框，不再经过
+    头像选择步骤。
+  * 时钟在初始状态垂直居中，与 gxdm-greeter-neo 登录初始界面一致；
+    进入密码状态后移动到登录界面的 72px 顶部位置。
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 29 Nov 2026 20:20:00 +0800
+
 gxde-lock (2.0.0-gxde4) unstable; urgency=medium
 
   * 锁屏界面样式与登录界面统一：
