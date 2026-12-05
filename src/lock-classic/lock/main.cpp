@@ -240,7 +240,10 @@ int main(int argc, char *argv[])
                 displayManager.asyncCall(QStringLiteral("Show"));
             }
         }
-        return 0;
+        // The guard reads status 0 as "another instance owns the session" and
+        // stops supervising. A rejected single-instance lock is usually a
+        // stale lock left by a crashed locker, so ask it to retry instead.
+        return runDaemon ? 75 : 0;
     }
 
     SessionBaseModel *model = new SessionBaseModel(SessionBaseModel::AuthType::LockType);

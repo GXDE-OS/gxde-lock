@@ -42,6 +42,14 @@ class LockGuard {
   // Returns once the locker exits on its own or the guard is told to stop.
   int Run();
 
+  // Whether a locker that exited with status 0 means there is nothing left to
+  // guard. A one-shot request is finished; a daemon locker only stops when
+  // another process already owns the session name. A daemon locker that exits
+  // without an owner was rejected by a stale instance lock (for example right
+  // after a crash), so the guard must restart it instead of giving up.
+  // Exposed for unit tests.
+  static bool CleanExitEndsGuard(bool daemon_requested, bool session_owned);
+
  private:
   enum class Mode { kAsRequested, kDaemon, kLocked, kNotice };
 
@@ -50,6 +58,8 @@ class LockGuard {
   int WaitFor(pid_t pid);
   // Records a crash; true once crashes come too fast to keep restarting.
   bool CrashLoop();
+  // Whether some process (possibly another locker) owns the session name.
+  static bool SessionOwned();
 
   const QString locker_;
   const QStringList args_;

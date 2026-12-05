@@ -28,6 +28,8 @@
 #include <vector>
 
 #include <QByteArray>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDebug>
 
 #include "LockState.h"
@@ -135,10 +137,24 @@ bool LockGuard::CrashLoop() {
   return crashes_ms_.size() >= kCrashLimit;
 }
 
+bool LockGuard::CleanExitEndsGuard(bool daemon_requested, bool session_owned) {
+  if (!daemon_requested) return true;
+  return session_owned;
+}
+
+bool LockGuard::SessionOwned() {
+  QDBusConnectionInterface* bus = QDBusConnection::sessionBus().interface();
+  return bus && bus->isServiceRegistered(QStringLiteral("top.gxde.Lock"));
+}
+
 int LockGuard::Run() {
   InstallStopHandlers();
   // Anything left over belongs to a locker from an earlier session.
   MarkSessionLocked(false);
+
+  const bool daemon_requested =
+      args_.contains(QStringLiteral("--daemon")) ||
+      args_.contains(QStringLiteral("-d"));
 
   Mode mode = Mode::kAsRequested;
   int notice_failures = 0;
@@ -169,9 +185,24 @@ int LockGuard::Run() {
       continue;
     }
 
-    // Exit status 0: another instance owns the session, or the locker was
-    // asked to quit. Either way there is nothing left to guard.
-    if (clean) return 0;
+    if (clean) {
+      if (CleanExitEndsGuard(daemon_requested, SessionOwned())) return 0;
+
+      // A daemon locker that exited without leaving an owner behind was
+      // rejected by a stale instance lock, typically right after a crash.
+      // Stopping here used to leave Super+L unregistered for the rest of the
+      // session, so restart it once the lock file has gone stale.
+      qWarning() << "(Guard) Locker exited without owning the session;"
+                    " restarting it.";
+      if (CrashLoop()) {
+        qCritical() << "(Guard) Locker keeps exiting without owning the"
+                       " session; giving up.";
+        return 1;
+      }
+      sleep(1);
+      mode = Mode::kDaemon;
+      continue;
+    }
 
     const bool locked = IsSessionMarkedLocked();
     qWarning() << "(Guard) Locker" << DescribeStatus(status)

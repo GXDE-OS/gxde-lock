@@ -1,3 +1,16 @@
+gxde-lock (2.0.0-gxde6) unstable; urgency=medium
+
+  * 修复锁屏进程以状态 0 退出后 gxde-lock-guard 误判为“已有实例接管”
+    而永久退出、导致 Super+L 无法再次锁屏的问题：
+    - guard 仅在确认 top.gxde.Lock 已被其他进程持有时才停止守护，
+      否则等待残留实例锁过期后重新拉起锁屏进程；
+    - gxde-lock-neo 在 daemon 模式下遇到残留实例锁时先清理并重试，
+      仍失败则返回临时失败码（EX_TEMPFAIL），不再以 0 退出；
+    - gxde-lock-classic 的 daemon 单实例冲突同样返回临时失败码。
+  * 新增 GuardDecision 单元测试覆盖 clean exit 的判定逻辑。
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 05 Dec 2026 18:00:00 +0800
+
 gxde-lock (2.0.0-gxde5) unstable; urgency=medium
 
   * 锁屏初始状态恢复为全屏壁纸 + 居中的时钟/日期，点击一次或按键后

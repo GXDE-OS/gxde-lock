@@ -104,3 +104,19 @@ target_link_libraries(AuthTransitionTest PRIVATE
     Qt6::Qml Qt6::Network Qt6::Test)
 add_test(NAME AuthTransition COMMAND AuthTransitionTest)
 set_tests_properties(AuthTransition PROPERTIES TIMEOUT 20)
+
+add_executable(GuardDecisionTest
+    GuardDecisionTest.cpp
+    ../src/guard/lock_guard.cc
+    ../src/common/LockState.cpp
+)
+target_include_directories(GuardDecisionTest PRIVATE
+    ../src/guard
+    ../src/common
+)
+add_test(NAME GuardDecision COMMAND GuardDecisionTest)
+target_link_libraries(GuardDecisionTest PRIVATE
+    Qt6::Core
+    Qt6::DBus
+    Qt6::Test
+)

@@ -77,6 +77,11 @@ const QString kDeepinLockPath =
 const QString kDeepinLockInterface =
     QStringLiteral("com.deepin.dde.lockFront");
 
+// EX_TEMPFAIL. A daemon locker that cannot take its instance lock must not
+// exit with 0: the guard reads status 0 as "another instance owns the
+// session" and stops supervising, which leaves Super+L unregistered.
+constexpr int kTemporaryFailure = 75;
+
 bool hasArgument(int argc, char* argv[], const char* value) {
   for (int i = 1; i < argc; ++i) {
     if (QByteArray(argv[i]) == value) return true;
@@ -252,8 +257,17 @@ int main(int argc, char* argv[]) {
     instanceLock = std::make_unique<QLockFile>(
         QDir(runtimeDir).filePath(QStringLiteral("gxde-lock-neo.lock")));
     if (!instanceLock->tryLock(0)) {
-      if (!runDaemon) requestShowFromExistingLocker();
-      return 0;
+      // A locker that crashed can leave its instance lock behind. Drop the
+      // stale file and retry once before assuming another instance is running.
+      if (instanceLock->removeStaleLockFile() && instanceLock->tryLock(0)) {
+        qInfo() << "Recovered from a stale locker instance lock.";
+      } else {
+        if (!runDaemon) requestShowFromExistingLocker();
+        // A clean exit tells the guard that the session is already covered,
+        // and it stops supervising for the rest of the session. Report a
+        // temporary failure instead so it keeps trying.
+        return runDaemon ? kTemporaryFailure : 0;
+      }
     }
   }
 
