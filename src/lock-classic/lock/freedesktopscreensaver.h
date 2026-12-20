@@ -2,6 +2,8 @@
 #define FREEDESKTOPSCREENSAVER_H
 
 #include <QDBusAbstractAdaptor>
+#include <QHash>
+#include <QList>
 
 class SessionBaseModel;
 
@@ -30,8 +32,19 @@ public Q_SLOTS:
 Q_SIGNALS:
     void ActiveChanged(bool state);
 
+private Q_SLOTS:
+    void onNameOwnerChanged(const QString &name, const QString &oldOwner,
+                            const QString &newOwner);
+
 private:
+    void updatePowerIdleInhibition();
+    void sendPowerIdleInhibited(bool inhibited);
+
     SessionBaseModel *m_model;
+    // cookie -> D-Bus unique name of the inhibiting client
+    QHash<quint32, QString> m_inhibitors;
+    quint32 m_nextCookie = 0;
+    bool m_idleInhibited = false;
 };
 
 #endif  // FREEDESKTOPSCREENSAVER_H

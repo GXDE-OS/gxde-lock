@@ -1,10 +1,12 @@
 #ifndef DBUSLOCKAGENT_H
 #define DBUSLOCKAGENT_H
 
+#include <QDBusContext>
 #include <QObject>
+#include <QString>
 
 class SessionBaseModel;
-class DBusLockAgent : public QObject
+class DBusLockAgent : public QObject, protected QDBusContext
 {
     Q_OBJECT
 public:
@@ -13,6 +15,7 @@ public:
 
     void Show();
     void ShowUserList();
+    QString dbusService() const;
 
 private:
     SessionBaseModel *m_model;

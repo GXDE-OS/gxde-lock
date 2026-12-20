@@ -1,5 +1,7 @@
 #include "dbuslockagent.h"
 
+#include <QDBusMessage>
+
 #include "sessionbasemodel.h"
 
 DBusLockAgent::DBusLockAgent(QObject *parent) : QObject(parent)
@@ -22,4 +24,12 @@ void DBusLockAgent::Show()
 void DBusLockAgent::ShowUserList()
 {
     emit m_model->showUserList();
+}
+
+QString DBusLockAgent::dbusService() const
+{
+    if (!calledFromDBus()) {
+        return QString();
+    }
+    return message().service();
 }
