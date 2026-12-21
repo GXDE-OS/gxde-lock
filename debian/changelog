@@ -1,3 +1,15 @@
+gxde-lock (2.0.0-gxde8) unstable; urgency=medium
+
+  * 修复锁屏认证套接字路径被删除后无法输入密码解锁的问题：
+    - 认证套接字优先创建在用户的 XDG_RUNTIME_DIR，避免 /tmp 被清理
+      或手动清空后认证助手无法连接；
+    - 认证助手在连接失败、套接字错误或超时后退出；锁屏在助手未返回
+      结果就退出时清除“正在认证”状态并提示失败，允许重新输入密码；
+    - 无 XDG_RUNTIME_DIR 时回退到 /tmp，并保护该回退路径不被
+      systemd-tmpfiles 清理。
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 21 Dec 2026 21:14:36 +0800
+
 gxde-lock (2.0.0-gxde7) unstable; urgency=medium
 
   * 实现 org.freedesktop.ScreenSaver.Inhibit/UnInhibit：
