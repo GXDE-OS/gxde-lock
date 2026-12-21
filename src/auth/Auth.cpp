@@ -23,7 +23,9 @@
 #include "AuthMessages.h"
 #include "SafeDataStream.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QProcess>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
@@ -105,7 +107,21 @@ namespace SDDM {
         static std::unique_ptr<Auth::SocketServer> self;
         if (!self) {
             self.reset(new SocketServer());
-            self->listen(QStringLiteral("gxde-lock-auth-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+            const QString name = QStringLiteral("gxde-lock-auth-%1")
+                                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+            const QString runtimeDir =
+                    QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+            bool listening = false;
+            if (!runtimeDir.isEmpty() && QDir().mkpath(runtimeDir)) {
+                listening = self->listen(QDir(runtimeDir).filePath(name));
+                if (!listening)
+                    qWarning() << "Could not create authentication socket in"
+                               << runtimeDir << "- falling back to /tmp";
+            }
+            // Keep the old location as a fallback for sessions that do not
+            // provide a usable XDG_RUNTIME_DIR.
+            if (!listening)
+                self->listen(name);
         }
         return self.get();
     }

@@ -89,6 +89,22 @@ namespace SDDM {
         }
 
         connect(m_socket, &QLocalSocket::connected, this, &HelperApp::doAuth);
+        connect(m_socket, &QLocalSocket::errorOccurred, this,
+                [this](QLocalSocket::LocalSocketError) {
+            qCritical() << "Couldn't connect to the authentication server:"
+                        << m_socket->errorString();
+            exit(Auth::HELPER_OTHER_ERROR);
+        });
+        // A missing socket path fails immediately on most systems. Keep a
+        // timeout as well so a stuck connect can never leave the locker
+        // waiting for a result that will never come.
+        QTimer::singleShot(5000, this, [this] {
+            if (m_socket->state() != QLocalSocket::ConnectedState) {
+                qCritical() << "Timed out connecting to the authentication server:"
+                            << m_socket->fullServerName();
+                exit(Auth::HELPER_OTHER_ERROR);
+            }
+        });
         m_socket->connectToServer(server, QIODevice::ReadWrite | QIODevice::Unbuffered);
     }
 
@@ -96,8 +112,11 @@ namespace SDDM {
         SafeDataStream str(m_socket);
         str << Msg::HELLO << m_id;
         str.send();
-        if (str.status() != QDataStream::Ok)
+        if (str.status() != QDataStream::Ok) {
             qCritical() << "Couldn't write initial message:" << str.status();
+            exit(Auth::HELPER_OTHER_ERROR);
+            return;
+        }
 
         // Runs unprivileged: pam_unix delegates to the setuid unix_chkpwd.
         if (!m_backend->start(m_user) || !m_backend->authenticate()) {

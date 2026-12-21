@@ -58,6 +58,7 @@ private:
     void addSessionUserIfMissing();  // the locked user must always be present
     void slotRequestChanged();                          // feed the password to PAM
     void onAuthentication(const QString &user, bool ok);  // unlock result
+    void onHelperFinished(SDDM::Auth::HelperExitStatus status);
     void onFingerprintMatched();
     void onFingerprintRejected(const QString &message);
     void finishUnlock();  // after a password or a finger: power action or unlock

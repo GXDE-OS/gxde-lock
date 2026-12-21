@@ -55,6 +55,8 @@ LockWorker::LockWorker(SessionBaseModel* const model, QObject* parent)
             &LockWorker::slotRequestChanged);
     connect(m_auth, &SDDM::Auth::authentication, this,
             &LockWorker::onAuthentication);
+    connect(m_auth, &SDDM::Auth::finished, this,
+            &LockWorker::onHelperFinished);
     connect(m_fingerprint, &gxde::lock::FingerprintUnlock::Matched, this,
             &LockWorker::onFingerprintMatched);
     connect(m_fingerprint, &gxde::lock::FingerprintUnlock::Rejected, this,
@@ -199,12 +201,28 @@ void LockWorker::onAuthentication(const QString& user, bool ok) {
     finishUnlock();
 }
 
+void LockWorker::onHelperFinished(SDDM::Auth::HelperExitStatus status) {
+    // Usually the helper reports AUTHENTICATED before exiting, and
+    // onAuthentication() has already cleared the busy state. If it exits
+    // without a result (connection error, crash, ...), release the busy state
+    // so the user can retry instead of being stuck on the lock screen.
+    if (!m_authenticating)
+        return;
+
+    m_authenticating = false;
+    m_password.clear();
+    qWarning() << "(LockWorker) authentication helper exited without a result:"
+               << status;
+    emit m_model->authFaildTipsMessage(tr("Authentication failed"));
+    emit m_model->authFinished(false);
+}
+
 void LockWorker::onFingerprintMatched() {
     qDebug() << "(LockWorker) fingerprint matched";
     // A password check may be running at the same time; the finger won.
     if (m_authenticating) {
-        m_auth->stop();
         m_authenticating = false;
+        m_auth->stop();
     }
     m_password.clear();
     finishUnlock();
@@ -296,8 +314,8 @@ void LockWorker::onLogindUnlock() {
     // when the lock screen itself is unusable.
     qInfo() << "(LockWorker) Unlock requested through logind";
     if (m_authenticating) {
-        m_auth->stop();
         m_authenticating = false;
+        m_auth->stop();
     }
     m_password.clear();
     m_fingerprint->Stop();

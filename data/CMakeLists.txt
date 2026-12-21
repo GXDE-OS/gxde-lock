@@ -39,3 +39,12 @@ install(FILES
     "configs/OMG.conf"
     DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}/gxde-lock"
 )
+
+# When a session has no usable XDG_RUNTIME_DIR, the locker falls back to
+# /tmp for its authentication socket. Protect that fallback from periodic
+# /tmp cleanup just like gxdm protects its own auth sockets.
+install(FILES
+    "tmpfiles/gxde-lock.conf"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/lib/tmpfiles.d"
+    PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
+)
