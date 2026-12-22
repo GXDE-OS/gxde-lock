@@ -1,3 +1,17 @@
+gxde-lock (2.0.0-gxde9) unstable; urgency=medium
+
+  * 锁屏壁纸支持本地视频：现代 QML 与经典锁屏均可循环静音播放视频，
+    图片/视频切换、重新锁定和睡眠唤醒时淡入淡出并正确暂停/恢复；
+    视频损坏或超时回退静态图片。
+  * 锁屏与桌面共用“图片位置”显示方式：填充、拉伸、适应、居中、跨屏扩展；
+    跨屏扩展按所有屏幕联合矩形裁剪，多屏视频由单个进程内解码器共享输出帧。
+  * 用户锁屏图片继续保存静态副本并转发 gxdm；视频按原路径引用并写入
+    lock-wallpaper-media.json，不转发 gxdm。GXDM 只显示静态回退图，登录前
+    不播放视频、不轮换壁纸。全局锁屏壁纸也支持视频并保留扩展名。
+  * 更新 README、测试、Qt Multimedia 依赖及 Bazel 构建定义。
+
+ -- shenmo <shenmo@spark-app.store>  Tue, 22 Dec 2026 20:22:08 +0800
+
 gxde-lock (2.0.0-gxde8) unstable; urgency=medium
 
   * 修复锁屏认证套接字路径被删除后无法输入密码解锁的问题：
