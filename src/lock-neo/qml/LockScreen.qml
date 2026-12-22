@@ -13,7 +13,6 @@
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
 import QtQuick
-import QtQuick.Effects
 
 Item {
   id: screen
@@ -23,6 +22,10 @@ Item {
   property bool virtualKeyboardAvailable: false
   property bool testMode: false
   property bool windowVisible: true
+  property rect screenGeometry: Qt.rect(0, 0, width, height)
+  property rect unionGeometry: screenGeometry
+  readonly property int displayMethod:
+    backend ? backend.wallpaperDisplayMethod : 0
   readonly property bool ready: backend !== null
 
   // Lock anim: the wallpaper fades in sharp. It blurs only behind the password
@@ -39,6 +42,27 @@ Item {
     NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
   }
   property bool unlocking: false
+  readonly property bool mediaActive: windowVisible && !unlocking
+  readonly property bool mediaPlaybackAllowed:
+    !backend || backend.mediaPlaybackAllowed
+  readonly property string backendBackgroundUri:
+    backend ? (backend.backgroundUri || "") : ""
+  readonly property bool backendBackgroundIsVideo:
+    backend ? !!backend.backgroundIsVideo : false
+  readonly property string backendBackgroundFallbackUri:
+    backend ? (backend.backgroundFallbackUri || "") : ""
+
+  // Two media layers are enough for a cross-fade. The incoming layer is
+  // requested first and only fades in after its first paint/frame is ready.
+  property int _currentMediaSlot: -1
+  property int _incomingMediaSlot: -1
+  property string _mediaKey: ""
+  property string _incomingMediaKey: ""
+  property string _incomingUri: ""
+  property string _incomingFallback: ""
+  property bool _incomingIsVideo: false
+  property bool _crossfading: false
+  property bool _hasPendingMedia: false
 
   // Start on the clock stage, like the login screen: full-screen wallpaper
   // with the time and date in the middle. One click/key press opens the
@@ -114,11 +138,183 @@ Item {
   signal unlockFadeFinished()
 
   function startReveal() {
-    if (!screen.windowVisible || wallpaper.status !== Image.Ready) return
+    if (!screen.windowVisible || screen._currentMediaSlot < 0) return
     // DPR reloads report Ready again; do not fade an already shown wallpaper
     // back in from black.
     if (revealAnimation.running || screen.revealProgress >= 1) return
     revealAnimation.restart()
+  }
+
+  function mediaKeyForBackend() {
+    if (!screen.ready || !screen.backend) return ""
+    const uri = screen.backend.backgroundUri || ""
+    if (!uri.length) return ""
+    return uri + "|" + (screen.backend.backgroundIsVideo ? "video" : "image")
+      + "|" + (screen.backend.backgroundFallbackUri || "")
+  }
+
+  function loaderForSlot(slot) {
+    return slot === 0 ? wallpaperLoaderA : wallpaperLoaderB
+  }
+
+  function syncMediaActivity() {
+    const shouldPlay = screen.mediaActive && screen.mediaPlaybackAllowed
+    const a = wallpaperLoaderA.item
+    const b = wallpaperLoaderB.item
+    if (a) a.setActive(shouldPlay)
+    if (b) b.setActive(shouldPlay)
+  }
+
+  function teardownMedia() {
+    revealAnimation.stop()
+    crossfadeAnimation.stop()
+    if (wallpaperLoaderA.item) wallpaperLoaderA.item.setActive(false)
+    if (wallpaperLoaderB.item) wallpaperLoaderB.item.setActive(false)
+    wallpaperLoaderA.active = false
+    wallpaperLoaderB.active = false
+    _currentMediaSlot = -1
+    _incomingMediaSlot = -1
+    _mediaKey = ""
+    _incomingMediaKey = ""
+    _crossfading = false
+    _hasPendingMedia = false
+  }
+
+  function loadIncomingMedia(slot, uri, isVideo, fallback, key) {
+    const loader = loaderForSlot(slot)
+    _incomingMediaSlot = slot
+    _incomingMediaKey = key
+    _incomingUri = uri
+    _incomingIsVideo = isVideo
+    _incomingFallback = fallback
+    loader.active = false
+    loader.active = true
+  }
+
+  function mediaLoaderLoaded(slot) {
+    if (slot !== screen._incomingMediaSlot) return
+    const loader = loaderForSlot(slot)
+    const layer = loader.item
+    if (!layer) return
+    layer.blurAmount = Qt.binding(function() {
+      return screen.wallpaperBlurMax * screen.clockProgress
+    })
+    layer.displayMethod = Qt.binding(function() {
+      return screen.displayMethod
+    })
+    layer.screenRect = Qt.binding(function() {
+      return screen.screenGeometry
+    })
+    layer.unionRect = Qt.binding(function() {
+      return screen.unionGeometry
+    })
+    layer.loadMedia(screen._incomingUri, screen._incomingIsVideo,
+      screen._incomingFallback)
+    layer.setActive(screen.mediaActive && screen.mediaPlaybackAllowed)
+  }
+
+  function refreshMedia() {
+    if (!screen.windowVisible || !screen.ready) return
+    if (!screen.mediaPlaybackAllowed) return
+    const key = mediaKeyForBackend()
+    if (!key.length) {
+      if (screen._currentMediaSlot >= 0 || screen._incomingMediaSlot >= 0)
+        teardownMedia()
+      return
+    }
+    if (key === screen._mediaKey && screen._currentMediaSlot >= 0) {
+      syncMediaActivity()
+      return
+    }
+    if (screen._crossfading || screen._incomingMediaSlot >= 0) {
+      _hasPendingMedia = true
+      return
+    }
+
+    const slot = screen._currentMediaSlot === 0 ? 1 : 0
+    loadIncomingMedia(slot, screen.backend.backgroundUri,
+      !!screen.backend.backgroundIsVideo,
+      screen.backend.backgroundFallbackUri || "", key)
+  }
+
+  function mediaLayerReady(slot) {
+    if (slot !== screen._incomingMediaSlot || !screen.windowVisible
+        || !screen.mediaPlaybackAllowed)
+      return
+    const incoming = loaderForSlot(slot).item
+    if (!incoming) return
+
+    if (screen._currentMediaSlot < 0) {
+      _currentMediaSlot = slot
+      _incomingMediaSlot = -1
+      _mediaKey = _incomingMediaKey
+      _incomingMediaKey = ""
+      incoming.opacity = 1
+      startReveal()
+      if (_hasPendingMedia) {
+        _hasPendingMedia = false
+        refreshMedia()
+      }
+      return
+    }
+
+    const outgoing = loaderForSlot(screen._currentMediaSlot).item
+    if (!outgoing) {
+      screen._currentMediaSlot = slot
+      screen._incomingMediaSlot = -1
+      screen._mediaKey = screen._incomingMediaKey
+      screen._incomingMediaKey = ""
+      incoming.opacity = 1
+      return
+    }
+
+    crossfadeAnimation.stop()
+    incoming.opacity = 0
+    outgoing.opacity = 1
+    incomingFade.target = incoming
+    outgoingFade.target = outgoing
+    screen._crossfading = true
+    crossfadeAnimation.restart()
+  }
+
+  function finishCrossfade() {
+    const outgoingSlot = screen._currentMediaSlot
+    const incomingSlot = screen._incomingMediaSlot
+    if (incomingSlot < 0) {
+      screen._crossfading = false
+      return
+    }
+
+    screen._currentMediaSlot = incomingSlot
+    screen._incomingMediaSlot = -1
+    screen._mediaKey = screen._incomingMediaKey
+    screen._incomingMediaKey = ""
+    screen._crossfading = false
+    const outgoing = loaderForSlot(outgoingSlot)
+    if (outgoing.item) outgoing.item.setActive(false)
+    outgoing.active = false
+    const incoming = loaderForSlot(incomingSlot).item
+    if (incoming) incoming.opacity = 1
+
+    if (screen._hasPendingMedia) {
+      screen._hasPendingMedia = false
+      screen.refreshMedia()
+    }
+  }
+
+  function mediaLayerFailed(slot, message) {
+    console.warn("Lock wallpaper failed:", message)
+    if (slot !== screen._incomingMediaSlot) return
+    const retry = screen._hasPendingMedia
+    screen._incomingMediaSlot = -1
+    screen._incomingMediaKey = ""
+    screen._hasPendingMedia = false
+    const loader = loaderForSlot(slot)
+    loader.active = false
+    if (screen._currentMediaSlot < 0)
+      screen.revealProgress = 1
+    else if (retry)
+      screen.refreshMedia()
   }
 
   function resetReveal() {
@@ -204,10 +400,11 @@ Item {
   onWindowVisibleChanged: {
     if (windowVisible) {
       screen.resetNotifications()
-      screen.startReveal()
+      screen.refreshMedia()
       screen.forceActiveFocus()
     } else {
       screen.resetReveal()
+      screen.teardownMedia()
       screen.passwordStage = false
       screen.mediaCardRequested = false
       screen.keyboardRequested = false
@@ -230,9 +427,27 @@ Item {
 
   Component.onCompleted: {
     screen.resetNotifications()
-    screen.startReveal()
+    screen.refreshMedia()
     if (screen.windowVisible) screen.forceActiveFocus()
   }
+
+  onBackendChanged: {
+    if (screen.backend) {
+      if (screen._currentMediaSlot >= 0 || screen._incomingMediaSlot >= 0)
+        screen.teardownMedia()
+      screen.refreshMedia()
+    }
+  }
+
+  onUnlockingChanged: screen.syncMediaActivity()
+  onMediaActiveChanged: screen.syncMediaActivity()
+  onMediaPlaybackAllowedChanged: {
+    screen.syncMediaActivity()
+    screen.refreshMedia()
+  }
+  onBackendBackgroundUriChanged: screen.refreshMedia()
+  onBackendBackgroundIsVideoChanged: screen.refreshMedia()
+  onBackendBackgroundFallbackUriChanged: screen.refreshMedia()
 
   NumberAnimation {
     id: revealAnimation
@@ -243,6 +458,28 @@ Item {
     to: 1
     duration: 700
     easing.type: Easing.OutCubic
+  }
+
+  ParallelAnimation {
+    id: crossfadeAnimation
+
+    NumberAnimation {
+      id: incomingFade
+      property: "opacity"
+      to: 1
+      duration: 420
+      easing.type: Easing.InOutCubic
+    }
+
+    NumberAnimation {
+      id: outgoingFade
+      property: "opacity"
+      to: 0
+      duration: 420
+      easing.type: Easing.InOutCubic
+    }
+
+    onFinished: screen.finishCrossfade()
   }
 
   NumberAnimation {
@@ -267,36 +504,42 @@ Item {
     }
   }
 
-  Image {
-    id: wallpaper
-
+  Item {
+    id: wallpaperStage
     anchors.fill: parent
-    source: screen.ready ? screen.backend.backgroundUri : ""
-    fillMode: Image.PreserveAspectCrop
-    asynchronous: true
-    cache: false
-    smooth: true
-    mipmap: true
-    onStatusChanged: if (status === Image.Ready) screen.startReveal()
-    // A DPR change (outputs re-announcing their scale after resume, a move to
-    // another output) makes Qt reload the image: status drops to Loading while
-    // the old pixmap keeps painting. Nothing below may flip on that. Qt walks
-    // a copy of the child list while it notifies items of the new DPR; tearing
-    // the layer effect down mid-walk leaves a dangling sibling there, and the
-    // locker segfaults on every resume.
-    visible: source.toString() !== "" && status !== Image.Error
     opacity: screen.revealProgress
-    layer.enabled: true
-    layer.smooth: true
-    layer.effect: MultiEffect {
-      objectName: "wallpaperEffect"
-      blurEnabled: true
-      blurMax: 32
-      blur: screen.wallpaperBlurMax * screen.clockProgress
-      autoPaddingEnabled: false
-      brightness: -0.22 * screen.clockProgress
-      contrast: 0.02
+
+    Loader {
+      id: wallpaperLoaderA
+      anchors.fill: parent
+      active: false
+      onLoaded: screen.mediaLoaderLoaded(0)
+      sourceComponent: Component {
+        WallpaperLayer { }
+      }
     }
+
+    Loader {
+      id: wallpaperLoaderB
+      anchors.fill: parent
+      active: false
+      onLoaded: screen.mediaLoaderLoaded(1)
+      sourceComponent: Component {
+        WallpaperLayer { }
+      }
+    }
+  }
+
+  Connections {
+    target: wallpaperLoaderA.item
+    function onReady() { screen.mediaLayerReady(0) }
+    function onFailed(message) { screen.mediaLayerFailed(0, message) }
+  }
+
+  Connections {
+    target: wallpaperLoaderB.item
+    function onReady() { screen.mediaLayerReady(1) }
+    function onFailed(message) { screen.mediaLayerFailed(1, message) }
   }
 
   Rectangle {

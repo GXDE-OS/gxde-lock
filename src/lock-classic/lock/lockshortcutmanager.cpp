@@ -10,7 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QImageReader>
+#include <QMimeDatabase>
 #include <QKeyCombination>
 #include <QSaveFile>
 #include <QTimer>
@@ -46,7 +46,6 @@ const QString kGreeterSettingsInterface =
 
 constexpr uint kSetPresent = 2;
 constexpr uint kNoAutoloading = 4;
-constexpr qint64 kMaxWallpaperSize = 128 * 1024 * 1024;
 
 bool callSystemHelper(const QString& method,
     const QVariantList& arguments = {}) {
@@ -77,55 +76,20 @@ QString querySystemHelper(const QString& method,
 
 bool sendWallpaperFileToSystem(const QString& method, const QString& localPath,
     QVariantList arguments = {}) {
-  QImageReader reader(localPath);
-  if (!reader.canRead()) return false;
+  const QString mediaPath = LockAppearance::readableMedia(localPath);
+  if (mediaPath.isEmpty()) return false;
 
-  QFile file(localPath);
+  QFile file(mediaPath);
   if (!file.open(QIODevice::ReadOnly)) return false;
 
   const QDBusUnixFileDescriptor descriptor(file.handle());
   if (!descriptor.isValid()) return false;
 
-  arguments << QVariant::fromValue(descriptor);
+  const QMimeType mime = QMimeDatabase().mimeTypeForFile(
+    mediaPath, QMimeDatabase::MatchContent);
+  const QString suffix = QStringLiteral(".") + mime.preferredSuffix();
+  arguments << QVariant::fromValue(descriptor) << suffix;
   return callSystemHelper(method, arguments);
-}
-
-bool saveCurrentUserLockWallpaper(const QString& localPath) {
-  QImageReader reader(localPath);
-  if (!reader.canRead()) return false;
-
-  QFile source(localPath);
-  if (!source.open(QIODevice::ReadOnly)) return false;
-
-  const QString targetPath =
-    LockAppearance::lockWallpaperOverridePath(getuid());
-  if (targetPath.isEmpty()
-      || !QDir().mkpath(QFileInfo(targetPath).absolutePath())) {
-    return false;
-  }
-
-  QSaveFile target(targetPath);
-  if (!target.open(QIODevice::WriteOnly)) return false;
-
-  qint64 total = 0;
-  while (!source.atEnd()) {
-    const QByteArray chunk = source.read(1024 * 1024);
-    if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
-      target.cancelWriting();
-      return false;
-    }
-    total += chunk.size();
-    if (total > kMaxWallpaperSize
-        || target.write(chunk) != chunk.size()) {
-      target.cancelWriting();
-      return false;
-    }
-  }
-
-  if (total == 0 || !target.commit()) return false;
-  return QFile::setPermissions(targetPath,
-    QFileDevice::ReadOwner | QFileDevice::WriteOwner
-    | QFileDevice::ReadGroup | QFileDevice::ReadOther);
 }
 
 // Fire and forget: the lock screen must not wait on the display manager.
@@ -396,20 +360,25 @@ bool GxdeLockService::SetLockWallpaperOverride(
     const QString& wallpaper) {
   const QUrl url(wallpaper);
   const QString localPath = url.isLocalFile() ? url.toLocalFile() : wallpaper;
-  if (!saveCurrentUserLockWallpaper(localPath)) return false;
+  const LockAppearance::WallpaperKind kind =
+    LockAppearance::wallpaperKind(localPath);
+  if (kind == LockAppearance::WallpaperKind::None) return false;
+  if (!LockAppearance::setLockWallpaperOverride(getuid(), localPath))
+    return false;
 
-  pushOverrideToGreeter(QStringLiteral("SetLockWallpaperOverride"),
-    {LockAppearance::lockWallpaperOverridePath(getuid())});
+  // GXDM only renders static images and never rotates before login. A video
+  // is therefore kept for this user's session-only lock screen while the
+  // greeter keeps its previous static fallback image (or its default).
+  if (kind == LockAppearance::WallpaperKind::Image) {
+    pushOverrideToGreeter(QStringLiteral("SetLockWallpaperOverride"),
+      {LockAppearance::lockWallpaperOverridePath(getuid())});
+  }
   m_manager->refreshLockWallpaper();
   return true;
 }
 
 bool GxdeLockService::ClearLockWallpaperOverride() {
-  const QString path =
-    LockAppearance::lockWallpaperOverridePath(getuid());
-  if (path.isEmpty() || (QFileInfo::exists(path) && !QFile::remove(path))) {
-    return false;
-  }
+  if (!LockAppearance::clearLockWallpaperOverride(getuid())) return false;
 
   pushOverrideToGreeter(QStringLiteral("ClearLockWallpaperOverride"));
   m_manager->refreshLockWallpaper();

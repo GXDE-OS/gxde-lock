@@ -24,8 +24,11 @@
 #include "sessionbasemodel.h"
 #include "userinfo.h"
 #include "userlistmodel.h"
+#include "LockAppearance.h"
+#include "LockWallpaperSettings.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QImage>
@@ -97,6 +100,15 @@ LockBackend::LockBackend(SessionBaseModel* model, LockWorker* worker,
 
   onCurrentUserChanged(model_ ? model_->currentUser()
                               : std::shared_ptr<User>());
+  QDBusConnection::systemBus().connect(
+      QStringLiteral("org.freedesktop.login1"),
+      QStringLiteral("/org/freedesktop/login1"),
+      QStringLiteral("org.freedesktop.login1.Manager"),
+      QStringLiteral("PrepareForSleep"), this,
+      SLOT(onPrepareForSleep(bool)));
+  connect(gxde::lock::LockWallpaperSettings::Instance(),
+          &gxde::lock::LockWallpaperSettings::DisplayMethodChanged,
+          this, &LockBackend::WallpaperDisplayMethodChanged);
   updateAvailableActions();
   updateVirtualKeyboardAvailability();
   updateUserSwitchAvailability();
@@ -161,6 +173,23 @@ QString LockBackend::ErrorMessage() const {
 
 QString LockBackend::BackgroundUri() const {
   return background_uri_;
+}
+
+bool LockBackend::BackgroundIsVideo() const {
+  return background_is_video_;
+}
+
+QString LockBackend::BackgroundFallbackUri() const {
+  return background_fallback_uri_;
+}
+
+bool LockBackend::MediaPlaybackAllowed() const {
+  return media_playback_allowed_;
+}
+
+int LockBackend::WallpaperDisplayMethod() const {
+  return gxde::lock::LockWallpaperSettings::Instance()
+      ->DisplayMethodValue();
 }
 
 qreal LockBackend::BackgroundLuminance() const {
@@ -396,6 +425,13 @@ void LockBackend::onLockBackgroundPathChanged(const QString& path) {
   updateBackground();
 }
 
+void LockBackend::onPrepareForSleep(bool enteringSleep) {
+  const bool allowed = !enteringSleep;
+  if (media_playback_allowed_ == allowed) return;
+  media_playback_allowed_ = allowed;
+  emit MediaPlaybackAllowedChanged();
+}
+
 void LockBackend::updateAvailableActions() {
   if (!model_) return;
 
@@ -411,12 +447,52 @@ void LockBackend::updateAvailableActions() {
 
 void LockBackend::updateBackground() {
   const std::shared_ptr<User> user = model_ ? model_->currentUser() : nullptr;
-  const QString uri =
-      user ? VersionedImageUri(user->lockBackgroundPath()) : QString();
-  if (uri == background_uri_) return;
+  const QString path = user ? user->lockBackgroundPath() : QString();
+  const bool isVideo = LockAppearance::isVideoWallpaper(path);
+  // A version query is useful for images, but some media backends treat a
+  // query on a local file URL as part of the filename. Video layers are torn
+  // down and recreated when the path changes, so no cache-busting is needed.
+  const QString uri = path.isEmpty()
+      ? QString()
+      : (isVideo ? imageUri(path) : VersionedImageUri(path));
+  QString fallback;
+  if (isVideo) {
+    QString fallbackPath = user
+        ? LockAppearance::userLockWallpaperImage(user->name(), user->uid())
+        : QString();
+    if (fallbackPath.isEmpty()) {
+      const QString global = LockAppearance::wallpaper();
+      if (LockAppearance::wallpaperKind(global)
+          == LockAppearance::WallpaperKind::Image) {
+        fallbackPath = global;
+      }
+    }
+    if (fallbackPath.isEmpty()
+        || LockAppearance::wallpaperKind(fallbackPath)
+          != LockAppearance::WallpaperKind::Image) {
+      fallbackPath = LockAppearance::gxdeDefaultWallpaper();
+    }
+    fallback = VersionedImageUri(fallbackPath);
+  }
+  if (uri == background_uri_ && isVideo == background_is_video_
+      && fallback == background_fallback_uri_) {
+    return;
+  }
 
   background_uri_ = uri;
+  background_is_video_ = isVideo;
+  background_fallback_uri_ = fallback;
   emit BackgroundChanged();
+
+  if (isVideo) {
+    const qreal fallbackLuminance = 0.32;
+    if (!qFuzzyCompare(1 + fallbackLuminance,
+                       1 + background_luminance_)) {
+      background_luminance_ = fallbackLuminance;
+      emit BackgroundLuminanceChanged();
+    }
+    return;
+  }
 
   const quint64 generation = ++luminance_generation_;
   const QUrl url(uri);

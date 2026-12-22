@@ -32,7 +32,8 @@ class LockSystemService : public QObject {
   bool SetCursor(const QString& theme);
   bool SetWallpaperGXDEDefault();
   bool SetWallpaperDDELockDefault();
-  bool SetWallpaper(const QDBusUnixFileDescriptor& wallpaper);
+  bool SetWallpaper(const QDBusUnixFileDescriptor& wallpaper,
+                    const QString& suffix);
   bool ClearWallpaper();
   bool SetLockScreenStyle(const QString& style);
   QString LockScreenStyle() const;

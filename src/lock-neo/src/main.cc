@@ -58,6 +58,10 @@
 #include "sessionbasemodel.h"
 #include "userinfo.h"
 #include "waylandsessionlock.h"
+#ifndef LOCK_QML_TYPE_AUTOREGISTER
+#include <qqml.h>
+#include "lockvideoitem.h"
+#endif
 
 // Keep Xlib last: its None/True macros collide with Qt headers.
 #include <X11/Xlib.h>
@@ -406,6 +410,12 @@ int main(int argc, char* argv[]) {
     }
   }
 
+  // CMake's qt_add_qml_module registers QML_ELEMENT types automatically.
+  // The lightweight Bazel QML rule does not run qmltyperegistrar, so register
+  // this C++ presentation type explicitly there.
+#ifndef LOCK_QML_TYPE_AUTOREGISTER
+  qmlRegisterType<LockVideoItem>("Lock", 1, 0, "LockVideoItem");
+#endif
   QQmlApplicationEngine engine;
   QQmlComponent component(&engine);
   component.loadFromModule(QStringLiteral("Lock"),
@@ -522,6 +532,26 @@ int main(int argc, char* argv[]) {
     syncPrimaryWindow();
   };
 
+  auto screenUnionGeometry = [] {
+    QRect united;
+    for (QScreen* screen : QGuiApplication::screens()) {
+      if (!screen) continue;
+      const QRect geometry = screen->geometry();
+      united = united.isNull() ? geometry : united.united(geometry);
+    }
+    return united;
+  };
+  auto syncScreenRects = [&windows, &screenUnionGeometry] {
+    const QRect unionRect = screenUnionGeometry();
+    for (auto it = windows.cbegin(); it != windows.cend(); ++it) {
+      if (!it.key() || !it.value()) continue;
+      it.value()->setProperty("screenGeometry",
+                              QVariant::fromValue(it.key()->geometry()));
+      it.value()->setProperty("unionGeometry",
+                              QVariant::fromValue(unionRect));
+    }
+  };
+
   auto destroyAll = [&] {
     const QList<QQuickWindow*> oldWindows = windows.values();
     windows.clear();
@@ -542,6 +572,10 @@ int main(int argc, char* argv[]) {
                       virtualKeyboardAvailable);
     properties.insert(QStringLiteral("testMode"), demo);
     properties.insert(QStringLiteral("x11Overlay"), !demo && useX11);
+    properties.insert(QStringLiteral("screenGeometry"),
+                      QVariant::fromValue(screen->geometry()));
+    properties.insert(QStringLiteral("unionGeometry"),
+                      QVariant::fromValue(screenUnionGeometry()));
 
     QObject* object = component.createWithInitialProperties(properties);
     auto* window = qobject_cast<QQuickWindow*>(object);
@@ -610,7 +644,10 @@ int main(int argc, char* argv[]) {
         [window] { QMetaObject::invokeMethod(window, "handleShowUserList"); });
 
     windows.insert(screen, window);
+    QObject::connect(screen, &QScreen::geometryChanged, &app,
+                     [&syncScreenRects] { syncScreenRects(); });
     window->setProperty("shown", model.isShow());
+    syncScreenRects();
     syncPrimaryWindow();
     return window;
   };
@@ -633,11 +670,15 @@ int main(int argc, char* argv[]) {
   };
 
   QObject::connect(&app, &QGuiApplication::screenAdded, &app,
-                   [&createWindow, demo](QScreen* screen) {
+                   [&createWindow, &syncScreenRects, demo](QScreen* screen) {
                      if (!demo) createWindow(screen);
+                     syncScreenRects();
                    });
   QObject::connect(&app, &QGuiApplication::screenRemoved, &app,
-                   [&destroyWindow](QScreen* screen) { destroyWindow(screen); });
+                   [&destroyWindow, &syncScreenRects](QScreen* screen) {
+                     destroyWindow(screen);
+                     syncScreenRects();
+                   });
   QObject::connect(&app, &QGuiApplication::primaryScreenChanged, &app,
                    [&syncPrimaryWindow](QScreen*) { syncPrimaryWindow(); });
   if (!useX11 && !demo) {

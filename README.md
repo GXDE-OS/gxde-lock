@@ -167,9 +167,9 @@ Applications use the session bus:
 | `SetCursor(string theme) -> bool` | Sets the lock screen cursor theme for all users. The theme must be installed. |
 | `SetWallpaperGXDEDefault() -> bool` | Uses the GXDE default as the global lock wallpaper. |
 | `SetWallpaperDDELockDefault() -> bool` | Uses the bundled DDE lock background as the global lock wallpaper. |
-| `SetWallpaper(string path) -> bool` | Sets a custom global lock wallpaper from a local path or `file://` URL. |
+| `SetWallpaper(string path) -> bool` | Sets a custom global lock wallpaper from a local path or `file://` URL. Images and videos are supported. |
 | `ClearWallpaper() -> bool` | Removes the global lock wallpaper. |
-| `SetLockWallpaperOverride(string path) -> bool` | Sets the current user's own lock wallpaper. |
+| `SetLockWallpaperOverride(string path) -> bool` | Sets the current user's own lock wallpaper. Images and videos are supported. |
 | `ClearLockWallpaperOverride() -> bool` | Clears the current user's lock wallpaper. |
 | `LockWallpaperOverride() -> string` | The current user's lock wallpaper, or an empty string. |
 | `SetLockScreenStyle(string style) -> bool` | Persists `classic` or `modern` for all users. Fails when that lock screen is not installed. |
@@ -181,8 +181,8 @@ Examples:
 ```bash
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock TryEnrollLkScr b true
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock Show
-busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetWallpaper s /path/to/image.jpg
-busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockWallpaperOverride s /path/to/image.jpg
+busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetWallpaper s /path/to/clip.mp4
+busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockWallpaperOverride s /path/to/clip.mp4
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockScreenStyle s classic
 ```
 
@@ -191,19 +191,34 @@ root, so the session interface forwards them to `gxde-lock-system`, which owns
 `top.gxde.Lock` on the **system** bus with the internal
 `top.gxde.Lock.System` interface. It writes `/etc/gxde-lock.conf` and
 `/var/lib/gxde-lock/state.conf`, copies custom wallpapers (passed as file
-descriptors, at most 128 MiB) into `/var/lib/gxde-lock`, and exits after a
-minute of inactivity. Do not call it directly.
+descriptors, at most 128 MiB; the persisted filename keeps its media suffix)
+into `/var/lib/gxde-lock`, and exits after a minute of inactivity. Do not call
+it directly.
 
 The wallpaper of a user's lock screen is, in order: the user's
-`LockWallpaperOverride` (`~/.local/share/gxde-lock/lock-wallpaper-override`),
+`LockWallpaperOverride` (`~/.local/share/gxde-lock/lock-wallpaper-override`,
+or the video path recorded by `lock-wallpaper-media.json`),
 Deepin Accounts `GreeterBackground`/`BackgroundFile`/`DesktopBackgrounds`,
 AccountsService, the GSettings desktop background, then the global lock
-wallpaper or the GXDE default.
+wallpaper or the GXDE default. Image copies remain at
+`lock-wallpaper-override`; videos are referenced in place. Both lock screen
+styles loop videos muted and cross-fade on media changes, resume and re-lock.
+
+Lock and desktop share the wallpaper "image position/display method" setting
+(`~/.config/GXDE/dde-file-manager/wallpaperDisplayMethod`, falling back to
+`com.deepin.wrap.gnome.desktop.background picture-options`): fill, stretch,
+fit, center and span screens. Spanning crops against the union of all outputs
+and shows each output its own slice. Multi-output videos share one in-process
+decoder; each output only crops the shared frames. Changing the display mode
+updates the current lock screen immediately.
 
 When GXDM is installed, `SetLockWallpaperOverride` and
 `ClearLockWallpaperOverride` also forward the change to GXDM's session
-`top.gxde.DisplayManager`, so the login screen shows the same wallpaper for
-that user. This is fire-and-forget; the lock screen never waits for GXDM.
+`top.gxde.DisplayManager` so the login screen shows a picture for that user.
+**Only images are forwarded to GXDM**: a video stays on the logged-in session's
+lock screen, while the greeter keeps that user's previous static copy (or its
+default). GXDM does not play videos and never rotates wallpapers before login.
+This is fire-and-forget; the lock screen never waits for GXDM.
 
 ### Fingerprint unlock
 See [docs/FINGERPRINT.md](./docs/FINGERPRINT.md) (Chinese).

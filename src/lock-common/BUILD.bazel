@@ -31,6 +31,14 @@ qt_cc_library(
 
 # QML-facing facade and user carousel model used by gxde-lock-neo.
 qt_cc_library(
+    name = "lock_video_service",
+    srcs = ["lockvideoservice.cpp"],
+    hdrs = ["lockvideoservice.h"],
+    moc_hdrs = ["lockvideoservice.h"],
+    copts = ["-std=c++20"],
+)
+
+qt_cc_library(
     name = "lock_common",
     srcs = [
         "lockbackend.cpp",
@@ -56,6 +64,7 @@ qt_cc_library(
     copts = ["-std=c++20"],
     deps = [
         ":lock_style_manager",
+        ":lock_video_service",
         "//src/lock-classic:lock_backend",
     ],
 )

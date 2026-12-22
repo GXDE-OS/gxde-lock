@@ -14,6 +14,7 @@
         </method>
         <method name="SetWallpaper">
             <arg type="h" name="wallpaper" direction="in"/>
+            <arg type="s" name="suffix" direction="in"/>
             <arg type="b" name="success" direction="out"/>
         </method>
         <method name="ClearWallpaper">

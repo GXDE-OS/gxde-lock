@@ -23,6 +23,8 @@ Window {
   property bool virtualKeyboardAvailable: false
   property bool testMode: false
   property bool shown: false
+  property rect screenGeometry: Qt.rect(0, 0, width, height)
+  property rect unionGeometry: screenGeometry
   // X11 production mode with override redirect, bypassing the WM so that nothing
   // draws beyond it, so user's screen shall be "securely" locked.
   property bool x11Overlay: false
@@ -66,6 +68,8 @@ Window {
     virtualKeyboardAvailable: root.virtualKeyboardAvailable
     testMode: root.testMode
     windowVisible: root.visible
+    screenGeometry: root.screenGeometry
+    unionGeometry: root.unionGeometry
     onRequestQuit: Qt.quit()
     onUnlockFadeFinished: {
       if (root.testMode) {

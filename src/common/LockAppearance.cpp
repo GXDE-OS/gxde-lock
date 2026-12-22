@@ -12,9 +12,14 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMimeDatabase>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStringList>
 #include <QUrl>
+#include <QDir>
 
 namespace {
 
@@ -26,6 +31,96 @@ QString resolvedStatePath(const QString& statePath) {
 bool isReadableFile(const QString& path) {
   QFile file(path);
   return file.open(QIODevice::ReadOnly);
+}
+
+constexpr qint64 kMaxLockWallpaperSize = 128 * 1024 * 1024;
+
+QString localPath(const QString& path) {
+  const QUrl url(path);
+  return url.isLocalFile() ? url.toLocalFile() : path;
+}
+
+QString lockWallpaperMetadataPath(
+    uint uid, const QString& dataDirectory = QString()) {
+  if (dataDirectory.isEmpty()) {
+    const passwd* user = getpwuid(uid);
+    if (!user || !user->pw_dir) return QString();
+    return QString::fromLocal8Bit(user->pw_dir)
+      + QStringLiteral("/.local/share/gxde-lock/lock-wallpaper-media.json");
+  }
+  return dataDirectory
+    + QStringLiteral("/lock-wallpaper-media.json");
+}
+
+QString readRecordedLockMedia(
+    uint uid, const QString& dataDirectory = QString()) {
+  const QString metadataPath =
+    lockWallpaperMetadataPath(uid, dataDirectory);
+  if (metadataPath.isEmpty()) return QString();
+
+  QFile file(metadataPath);
+  if (!file.open(QIODevice::ReadOnly)) return QString();
+  const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+  if (root.value(QStringLiteral("version")).toInt() != 1) return QString();
+  const QString path = root.value(QStringLiteral("path")).toString();
+  return LockAppearance::readableMedia(path);
+}
+
+bool saveRecordedLockMedia(uint uid, const QString& path,
+    const QString& dataDirectory, LockAppearance::WallpaperKind kind) {
+  const QString metadataPath =
+    lockWallpaperMetadataPath(uid, dataDirectory);
+  if (metadataPath.isEmpty()
+      || !QDir().mkpath(QFileInfo(metadataPath).absolutePath())) {
+    return false;
+  }
+
+  QJsonObject root;
+  root.insert(QStringLiteral("version"), 1);
+  root.insert(QStringLiteral("path"), path);
+  root.insert(QStringLiteral("kind"),
+    kind == LockAppearance::WallpaperKind::Video
+      ? QStringLiteral("video") : QStringLiteral("image"));
+
+  QSaveFile file(metadataPath);
+  if (!file.open(QIODevice::WriteOnly)
+      || file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0
+      || !file.commit()) {
+    return false;
+  }
+  return QFile::setPermissions(metadataPath,
+    QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+bool copyLockImage(const QString& sourcePath, const QString& targetPath) {
+  QFile source(sourcePath);
+  if (!source.open(QIODevice::ReadOnly)) return false;
+  if (targetPath.isEmpty()
+      || !QDir().mkpath(QFileInfo(targetPath).absolutePath())) {
+    return false;
+  }
+
+  QSaveFile target(targetPath);
+  if (!target.open(QIODevice::WriteOnly)) return false;
+
+  qint64 total = 0;
+  while (!source.atEnd()) {
+    const QByteArray chunk = source.read(1024 * 1024);
+    if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
+      target.cancelWriting();
+      return false;
+    }
+    total += chunk.size();
+    if (total > kMaxLockWallpaperSize
+        || target.write(chunk) != chunk.size()) {
+      target.cancelWriting();
+      return false;
+    }
+  }
+  if (total == 0 || !target.commit()) return false;
+  return QFile::setPermissions(targetPath,
+    QFileDevice::ReadOwner | QFileDevice::WriteOwner
+    | QFileDevice::ReadGroup | QFileDevice::ReadOther);
 }
 
 // GreeterBackground, falling back to BackgroundFile, and finally to the
@@ -115,8 +210,24 @@ QString wallpaper(const QString& statePath) {
     settings.value(QStringLiteral("Lock/Wallpaper"), gxdeDefaultWallpaper())
       .toString();
 
-  if (isReadableFile(configured)) return configured;
+  if (LockAppearance::wallpaperKind(configured)
+        != WallpaperKind::None) {
+    return localPath(configured);
+  }
   if (isReadableFile(gxdeDefaultWallpaper())) return gxdeDefaultWallpaper();
+  return ddeLockDefaultWallpaper();
+}
+
+QString wallpaperImage(const QString& statePath) {
+  const QString configured = LockAppearance::wallpaper(statePath);
+  if (LockAppearance::wallpaperKind(configured)
+      == WallpaperKind::Image) {
+    return configured;
+  }
+  if (LockAppearance::wallpaperKind(gxdeDefaultWallpaper())
+      == WallpaperKind::Image) {
+    return gxdeDefaultWallpaper();
+  }
   return ddeLockDefaultWallpaper();
 }
 
@@ -142,9 +253,50 @@ QString lockWallpaperOverridePath(uint uid, const QString& dataDirectory) {
 }
 
 QString lockWallpaperOverride(uint uid, const QString& dataDirectory) {
-  const QString configured = lockWallpaperOverridePath(uid, dataDirectory);
+  const QString recorded = readRecordedLockMedia(uid, dataDirectory);
+  if (!recorded.isEmpty()) return recorded;
 
-  return isReadableFile(configured) ? configured : QString();
+  // Backward compatibility: before video support, the greeter copy itself
+  // was the session's lock wallpaper.
+  return readableImage(lockWallpaperOverridePath(uid, dataDirectory));
+}
+
+QString lockWallpaperGreeterImage(
+    uint uid, const QString& dataDirectory) {
+  return readableImage(lockWallpaperOverridePath(uid, dataDirectory));
+}
+
+bool setLockWallpaperOverride(uint uid, const QString& path,
+    const QString& dataDirectory) {
+  const QString source = QFileInfo(localPath(path)).canonicalFilePath();
+  const WallpaperKind kind = wallpaperKind(source);
+  if (kind == WallpaperKind::None) return false;
+
+  if (kind == WallpaperKind::Video) {
+    // Playing from the original file avoids copying large videos on every
+    // slideshow step. The greeter copy is intentionally left untouched.
+    return saveRecordedLockMedia(uid, source, dataDirectory, kind);
+  }
+
+  const QString targetPath =
+    lockWallpaperOverridePath(uid, dataDirectory);
+  if (!copyLockImage(source, targetPath)) return false;
+  return saveRecordedLockMedia(uid, targetPath, dataDirectory, kind);
+}
+
+bool clearLockWallpaperOverride(
+    uint uid, const QString& dataDirectory) {
+  bool ok = true;
+  const QString recorded = lockWallpaperMetadataPath(uid, dataDirectory);
+  if (!recorded.isEmpty() && QFileInfo::exists(recorded)
+      && !QFile::remove(recorded)) {
+    ok = false;
+  }
+  const QString image = lockWallpaperOverridePath(uid, dataDirectory);
+  if (!image.isEmpty() && QFileInfo::exists(image) && !QFile::remove(image)) {
+    ok = false;
+  }
+  return ok;
 }
 
 QString gxdeDefaultWallpaper() {
@@ -156,19 +308,47 @@ QString ddeLockDefaultWallpaper() {
 }
 
 QString readableImage(const QString& path) {
-  const QUrl url(path);
-  const QString localPath = url.isLocalFile() ? url.toLocalFile() : path;
-  const QFileInfo file(localPath);
+  const QString local = localPath(path);
+  const QFileInfo file(local);
   if (!file.isFile() || !file.isReadable()) return QString();
 
-  QImageReader reader(localPath);
-  return reader.canRead() ? localPath : QString();
+  QImageReader reader(local);
+  return reader.canRead() ? local : QString();
+}
+
+WallpaperKind wallpaperKind(const QString& path) {
+  const QString local = localPath(path);
+  const QFileInfo file(local);
+  if (!file.isFile() || !file.isReadable()) return WallpaperKind::None;
+
+  const QMimeType mime = QMimeDatabase().mimeTypeForFile(
+    local, QMimeDatabase::MatchContent);
+  if (mime.name().startsWith(QLatin1String("video/"))) {
+    return WallpaperKind::Video;
+  }
+  if (mime.name().startsWith(QLatin1String("image/"))) {
+    QImageReader reader(local);
+    if (reader.canRead()) return WallpaperKind::Image;
+  }
+  // Some image formats have a generic MIME sniff and still decode through
+  // Qt's image plugins (for example raw camera formats).
+  QImageReader reader(local);
+  return reader.canRead() ? WallpaperKind::Image : WallpaperKind::None;
+}
+
+QString readableMedia(const QString& path) {
+  return wallpaperKind(path) == WallpaperKind::None
+    ? QString() : localPath(path);
+}
+
+bool isVideoWallpaper(const QString& path) {
+  return wallpaperKind(path) == WallpaperKind::Video;
 }
 
 QString userLockWallpaper(const QString& userName, uint uid) {
   // 1. The gxde-lock override (~/.local/share/gxde-lock) belongs to one user
   //    and never affects the global wallpaper.
-  const QString override = readableImage(lockWallpaperOverride(uid));
+  const QString override = readableMedia(lockWallpaperOverride(uid));
   if (!override.isEmpty()) {
     qInfo() << "(Frontend) Lock background: Using user override for"
       << userName << override;
@@ -192,6 +372,15 @@ QString userLockWallpaper(const QString& userName, uint uid) {
       << userName << freedesktopBackground;
   }
   return freedesktopBackground;
+}
+
+QString userLockWallpaperImage(const QString& userName, uint uid) {
+  const QString override = LockAppearance::lockWallpaperGreeterImage(uid);
+  if (!override.isEmpty()) return override;
+
+  const QString accountsBackground = deepinAccountsLockBackground(userName);
+  if (!accountsBackground.isEmpty()) return accountsBackground;
+  return accountsServiceLockBackground(userName);
 }
 
 }  // namespace LockAppearance

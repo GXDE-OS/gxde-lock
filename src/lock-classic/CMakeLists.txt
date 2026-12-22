@@ -16,7 +16,7 @@ remove_definitions(
     -DQT_NO_FOREACH
 )
 
-find_package(Qt6 COMPONENTS Core Gui Widgets DBus Network Xml Svg Qml WaylandClient REQUIRED)
+find_package(Qt6 COMPONENTS Core Gui Widgets DBus Network Xml Svg Qml Multimedia WaylandClient REQUIRED)
 if(NOT TARGET Qt6::WaylandClientPrivate)
     find_package(Qt6 COMPONENTS WaylandClientPrivate REQUIRED)
 endif()
@@ -41,9 +41,11 @@ file(GLOB NEO_COMMON_SOURCES CONFIGURE_DEPENDS
 # Wallpaper, cursor, scale and OS defaults, shared with gxde-lock-neo.
 list(APPEND NEO_COMMON_SOURCES
     "${LOCK_REPO_ROOT}/src/common/LockAppearance.cpp"
+    "${LOCK_REPO_ROOT}/src/common/LockWallpaperSettings.cpp"
     "${LOCK_REPO_ROOT}/src/common/LockCursor.cpp"
     "${LOCK_REPO_ROOT}/src/common/LockScale.cpp"
     "${LOCK_REPO_ROOT}/src/common/SystemDefaults.cpp"
+    "${LOCK_REPO_ROOT}/src/lock-common/lockvideoservice.cpp"
 )
 file(GLOB NEO_COMMON_HEADERS CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/global_util/*.h"
@@ -53,9 +55,11 @@ file(GLOB NEO_COMMON_HEADERS CONFIGURE_DEPENDS
 )
 list(APPEND NEO_COMMON_HEADERS
     "${LOCK_REPO_ROOT}/src/common/LockAppearance.h"
+    "${LOCK_REPO_ROOT}/src/common/LockWallpaperSettings.h"
     "${LOCK_REPO_ROOT}/src/common/LockCursor.h"
     "${LOCK_REPO_ROOT}/src/common/LockScale.h"
     "${LOCK_REPO_ROOT}/src/common/SystemDefaults.h"
+    "${LOCK_REPO_ROOT}/src/lock-common/lockvideoservice.h"
 )
 
 set(NEO_VENDOR_SOURCES
@@ -89,6 +93,7 @@ set(NEO_INCLUDE_DIRS
 
 set(NEO_COMMON_LIBS
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Network Qt6::Xml Qt6::Svg
+    Qt6::Multimedia
     PkgConfig::DTK2WIDGET
     PkgConfig::GSETTINGS_QT6
     X11 Xi Xtst Xcursor Xfixes Xrandr Xext

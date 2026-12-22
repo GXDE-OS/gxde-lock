@@ -159,9 +159,9 @@ LockScreenStyle=modern
 | `SetCursor(string theme) -> bool` | 为所有用户设置锁屏光标主题，主题必须已安装。 |
 | `SetWallpaperGXDEDefault() -> bool` | 使用 GXDE 默认壁纸作为全局锁屏壁纸。 |
 | `SetWallpaperDDELockDefault() -> bool` | 使用内置的 DDE 锁屏背景作为全局锁屏壁纸。 |
-| `SetWallpaper(string path) -> bool` | 从本地路径或 `file://` URL 设置自定义全局锁屏壁纸。 |
+| `SetWallpaper(string path) -> bool` | 从本地路径或 `file://` URL 设置自定义全局锁屏壁纸，支持图片和视频。 |
 | `ClearWallpaper() -> bool` | 清除全局锁屏壁纸。 |
-| `SetLockWallpaperOverride(string path) -> bool` | 设置当前用户自己的锁屏壁纸。 |
+| `SetLockWallpaperOverride(string path) -> bool` | 设置当前用户自己的锁屏壁纸，支持图片和视频。 |
 | `ClearLockWallpaperOverride() -> bool` | 清除当前用户的锁屏壁纸。 |
 | `LockWallpaperOverride() -> string` | 当前用户的锁屏壁纸，没有时为空字符串。 |
 | `SetLockScreenStyle(string style) -> bool` | 为所有用户保存 `classic` 或 `modern`；对应的锁屏未安装时失败。 |
@@ -173,25 +173,38 @@ LockScreenStyle=modern
 ```bash
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock TryEnrollLkScr b true
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock Show
-busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetWallpaper s /path/to/image.jpg
-busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockWallpaperOverride s /path/to/image.jpg
+busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetWallpaper s /path/to/clip.mp4
+busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockWallpaperOverride s /path/to/clip.mp4
 busctl --user call top.gxde.Lock /top/gxde/Lock top.gxde.Lock SetLockScreenStyle s classic
 ```
 
 所有用户共享的设置（样式、全局壁纸、光标主题）需要 root 权限，会话接口会把它们
 转发给 `gxde-lock-system`。它在**系统**总线上持有 `top.gxde.Lock`，提供内部接口
 `top.gxde.Lock.System`：写入 `/etc/gxde-lock.conf` 与
-`/var/lib/gxde-lock/state.conf`，把自定义壁纸（以文件描述符传入，最大 128 MiB）
-复制到 `/var/lib/gxde-lock`，空闲一分钟后退出。请勿直接调用。
+`/var/lib/gxde-lock/state.conf`，把自定义壁纸（以文件描述符传入，最大 128 MiB；
+文件扩展名随持久化文件保留）复制到 `/var/lib/gxde-lock`，空闲一分钟后退出。
+请勿直接调用。
 
 用户锁屏壁纸的优先级依次为：该用户的 `LockWallpaperOverride`
-（`~/.local/share/gxde-lock/lock-wallpaper-override`）、Deepin Accounts 的
+（`~/.local/share/gxde-lock/lock-wallpaper-override` 或
+`lock-wallpaper-media.json` 记录的视频路径）、Deepin Accounts 的
 `GreeterBackground`/`BackgroundFile`/`DesktopBackgrounds`、AccountsService、
-GSettings 桌面壁纸，最后是全局锁屏壁纸或 GXDE 默认壁纸。
+GSettings 桌面壁纸，最后是全局锁屏壁纸或 GXDE 默认壁纸。图片副本继续保存在
+`lock-wallpaper-override`；视频不复制，直接引用原文件。两种锁屏样式都会循环
+静音播放视频，并在更换、唤醒和重新锁定时做淡入淡出。
+
+锁屏与桌面共用壁纸的“图片位置/显示方式”设置
+（`~/.config/GXDE/dde-file-manager/wallpaperDisplayMethod`，并回退到
+`com.deepin.wrap.gnome.desktop.background picture-options`）：
+填充、拉伸、适应、居中、跨屏扩展。跨屏扩展按所有屏幕的联合矩形裁剪，
+每块屏显示自己的切片；多块屏的视频由同一个进程内解码器供给，各屏只做
+裁剪，不重复解码。显示方式改变会立即作用于当前锁屏背景，不需要重新锁屏。
 
 安装了 GXDM 时，`SetLockWallpaperOverride` 与 `ClearLockWallpaperOverride`
 还会把修改转发给 GXDM 会话总线上的 `top.gxde.DisplayManager`，让登录界面为该
-用户显示同一张壁纸。转发不等待结果，锁屏不会因 GXDM 而阻塞。
+用户显示图片壁纸。**只有图片会转发给 GXDM**：视频保留给已登录会话的锁屏，
+登录界面继续使用该用户之前的静态副本（没有副本时使用默认图）。GXDM 不播放
+视频，也不会在登录前轮换壁纸。转发不等待结果，锁屏不会因 GXDM 而阻塞。
 
 ### 指纹解锁
 见 [docs/FINGERPRINT.md](./docs/FINGERPRINT.md)。

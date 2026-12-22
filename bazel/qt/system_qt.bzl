@@ -31,6 +31,7 @@ cc_library(
         "include/QtConcurrent",
         "include/QtQml",
         "include/QtQuick",
+        "include/QtMultimedia",
         "mkspecs",
     ],
     linkopts = [
@@ -45,6 +46,7 @@ cc_library(
         "-lQt6Concurrent",
         "-lQt6Qml",
         "-lQt6Quick",
+        "-lQt6Multimedia",
     ],
 )
 """

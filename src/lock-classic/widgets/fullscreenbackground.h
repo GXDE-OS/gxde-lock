@@ -32,9 +32,17 @@
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QVariantAnimation>
+#include <QImage>
 
 class QLabel;
 class QGraphicsBlurEffect;
+class QPropertyAnimation;
+class LockVideoWidget;
+namespace gxde {
+namespace lock {
+class LockVideoService;
+}
+}
 
 class FullscreenBackground : public QWidget
 {
@@ -43,6 +51,7 @@ class FullscreenBackground : public QWidget
 
 public:
     explicit FullscreenBackground(QWidget *parent = nullptr);
+    ~FullscreenBackground() override;
 
     bool contentVisible() const;
 
@@ -56,6 +65,9 @@ public slots:
 
 signals:
     void contentVisibleChanged(bool contentVisible);
+
+private slots:
+    void onPrepareForSleep(bool enteringSleep);
 
 protected:
     void setContent(QWidget * const w);
@@ -74,6 +86,18 @@ private:
     void updateFocusBackground();
     void refreshForCurrentSize();
     void applyScreenGeometry();
+    void updateVideoBackground(const QString& file);
+    void startVideoWithSnapshot(const QString& path,
+                                const QPixmap& snapshot);
+    void stopVideoPlayback();
+    void updateVideoDisplayLayout();
+    void onVideoFirstFrame();
+    void showVideoFallback(const QString& reason);
+    void showTransitionOverlay(const QPixmap& pixmap, bool animate);
+    void fadeTransitionOverlay();
+    void clearTransitionOverlay();
+    QPixmap currentBackgroundSnapshot() const;
+    QPixmap videoFallbackPixmap() const;
 
 private:
     void updateScreen(QScreen *screen);
@@ -94,6 +118,16 @@ private:
     QVariantAnimation *m_focusAnimation;
     QTimer *m_screenGeometryRefreshTimer;
     QTimer *m_x11GeometryPollTimer;
+    gxde::lock::LockVideoService *m_videoService = nullptr;
+    LockVideoWidget *m_videoWidget = nullptr;
+    QLabel *m_transitionOverlay = nullptr;
+    QGraphicsOpacityEffect *m_transitionOpacity = nullptr;
+    QPropertyAnimation *m_transitionAnimation = nullptr;
+    QString m_mediaPath;
+    QImage m_resumeVideoFrame;
+    bool m_mediaIsVideo = false;
+    bool m_waitingForVideo = false;
+    bool m_videoSuspended = false;
     qreal m_focusProgress = 0.0;
     bool m_backgroundFocused = false;
     QScreen *m_screen = nullptr;

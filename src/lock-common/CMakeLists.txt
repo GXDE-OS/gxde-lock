@@ -7,6 +7,7 @@
 # exactly the same authentication, user enumeration and D-Bus behaviour.
 
 set(LOCK_CLASSIC_DIR "${LOCK_REPO_ROOT}/src/lock-classic")
+find_package(Qt6 COMPONENTS Multimedia REQUIRED)
 
 # NEO_VENDOR_SOURCES/NEO_VENDOR_HEADERS are relative to src/lock-classic.
 # Make them absolute because this CMakeLists lives in a sibling directory.
@@ -103,6 +104,10 @@ add_library(gxde-lock-common STATIC
     notificationcounter.h
     systemvolume.cpp
     systemvolume.h
+    lockvideoservice.cpp
+    lockvideoservice.h
+    "${LOCK_REPO_ROOT}/src/common/LockWallpaperSettings.cpp"
+    "${LOCK_REPO_ROOT}/src/common/LockWallpaperSettings.h"
 )
 
 target_include_directories(gxde-lock-common PUBLIC
@@ -111,7 +116,7 @@ target_include_directories(gxde-lock-common PUBLIC
 
 target_link_libraries(gxde-lock-common PUBLIC
     gxde-lock-backend
-    Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network
+    Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network Qt6::Multimedia
 )
 
 if(LOCK_BUILD_TESTS)

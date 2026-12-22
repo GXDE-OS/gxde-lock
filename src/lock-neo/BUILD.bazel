@@ -9,6 +9,8 @@ qt_cc_binary(
     name = "gxde-lock-neo",
     srcs = [
         "src/main.cc",
+        "src/lockvideoitem.cpp",
+        "src/lockvideoitem.h",
         # Power/keyboard icons and the virtual keyboard style.
         qt_rcc(
             name = "rcc_resources",
@@ -41,13 +43,16 @@ qt_cc_binary(
                 "qml/components/UserAvatar.qml",
                 "qml/components/UserSwitcher.qml",
                 "qml/components/VirtualKeyboardPanel.qml",
+                "qml/components/WallpaperLayer.qml",
             ],
             init_name = "lock_qml",
         ),
     ],
+    moc_hdrs = ["src/lockvideoitem.h"],
     deps = [
         "//src/common:lock_appearance",
         "//src/lock-common:lock_common",
+        "//src/lock-common:lock_video_service",
     ],
     linkopts = [
         "-lLayerShellQtInterface",

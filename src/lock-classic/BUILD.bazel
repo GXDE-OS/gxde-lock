@@ -24,6 +24,7 @@ _COMMON_MOC_HDRS = [
     "widgets/fullscreenbackground.h",
     "widgets/kblayoutwidget.h",
     "widgets/keyboardmonitor.h",
+    "widgets/lockvideowidget.h",
     "widgets/loginbutton.h",
     "widgets/mediawidget.h",
     "widgets/neoarrowrectangle.h",
@@ -92,6 +93,7 @@ qt_cc_library(
     deps = [
         "//bazel/qt:dtk",
         "//src/common:lock_appearance",
+        "//src/lock-common:lock_video_service",
     ],
 )
 

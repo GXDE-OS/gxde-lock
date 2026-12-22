@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMimeDatabase>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -59,10 +60,19 @@ bool SaveState(const QString& key, const QString& value) {
   return settings.status() == QSettings::NoError;
 }
 
-// Copies the image behind `wallpaper` into the state directory, so the
-// wallpaper keeps working after the caller's original file goes away.
-QString CopyWallpaper(const QDBusUnixFileDescriptor& wallpaper) {
+// Copies the image/video behind `wallpaper` into the state directory, so the
+// wallpaper keeps working after the caller's original file goes away. The
+// suffix is part of the persisted path so video decoders do not have to sniff
+// an extensionless file.
+QString CopyWallpaper(const QDBusUnixFileDescriptor& wallpaper,
+    const QString& suffix) {
   if (!wallpaper.isValid()) return QString();
+
+  static const QRegularExpression safe_suffix(
+      QStringLiteral("^\\.[A-Za-z0-9]{1,12}$"));
+  const QString normalized = suffix.startsWith(QLatin1Char('.'))
+      ? suffix : QStringLiteral(".") + suffix;
+  if (!safe_suffix.match(normalized).hasMatch()) return QString();
 
   const int source_fd = dup(wallpaper.fileDescriptor());
   if (source_fd < 0) return QString();
@@ -76,8 +86,8 @@ QString CopyWallpaper(const QDBusUnixFileDescriptor& wallpaper) {
 
   if (!QDir().mkpath(QStringLiteral(STATE_DIR))) return QString();
 
-  const QString target_path =
-      QStringLiteral(STATE_DIR) + QLatin1Char('/') + kWallpaperFileName;
+  const QString target_path = QStringLiteral(STATE_DIR)
+      + QLatin1Char('/') + kWallpaperFileName + normalized;
   QSaveFile target(target_path);
   if (!target.open(QIODevice::WriteOnly)) return QString();
 
@@ -96,6 +106,14 @@ QString CopyWallpaper(const QDBusUnixFileDescriptor& wallpaper) {
   }
 
   if (total == 0 || !target.commit()) return QString();
+
+  const QMimeType mime = QMimeDatabase().mimeTypeForFile(
+      target_path, QMimeDatabase::MatchContent);
+  if (!mime.name().startsWith(QLatin1String("image/"))
+      && !mime.name().startsWith(QLatin1String("video/"))) {
+    QFile::remove(target_path);
+    return QString();
+  }
 
   if (!QFile::setPermissions(target_path,
                              QFileDevice::ReadOwner | QFileDevice::WriteOwner |
@@ -161,16 +179,33 @@ bool LockSystemService::SetWallpaperDDELockDefault() {
 }
 
 bool LockSystemService::SetWallpaper(
-    const QDBusUnixFileDescriptor& wallpaper) {
+    const QDBusUnixFileDescriptor& wallpaper, const QString& suffix) {
   KeepAlive();
-  const QString target_path = CopyWallpaper(wallpaper);
-  if (target_path.isEmpty() || !SaveWallpaperPath(target_path)) return false;
+  const QString target_path = CopyWallpaper(wallpaper, suffix);
+  if (target_path.isEmpty()) return false;
+  QSettings settings(StatePath(), QSettings::IniFormat);
+  const QString previous =
+      settings.value(kWallpaperKey, QString()).toString();
+  if (!SaveWallpaperPath(target_path)) return false;
+  const QString state_prefix = QStringLiteral(STATE_DIR) + QLatin1Char('/');
+  if (!previous.isEmpty() && previous != target_path
+      && previous.startsWith(state_prefix)) {
+    QFile::remove(previous);
+  }
   emit WallpaperChanged(target_path);
   return true;
 }
 
 bool LockSystemService::ClearWallpaper() {
   KeepAlive();
+  QSettings settings(StatePath(), QSettings::IniFormat);
+  const QString previous =
+      settings.value(kWallpaperKey, QString()).toString();
+  const QString state_prefix = QStringLiteral(STATE_DIR) + QLatin1Char('/');
+  if (!previous.isEmpty() && previous.startsWith(state_prefix)) {
+    // Best effort; only remove files managed by this helper.
+    QFile::remove(previous);
+  }
   // An empty value means "no global wallpaper": each locker falls back to the
   // user's own wallpaper chain.
   if (!SaveWallpaperPath(QString())) return false;

@@ -112,12 +112,21 @@ static QString gsettingsLockBackground() {
     return QString();
 }
 
-static QString lockBackgroundForUser(const QString& userName, uid_t uid) {
+static QString lockBackgroundForUser(const QString& userName, uid_t uid,
+        bool allowVideo = true) {
     // 1-3. The gxde-lock override, Deepin Accounts and AccountsService.
     const QString userBackground =
         LockAppearance::userLockWallpaper(userName, uid);
-    if (!userBackground.isEmpty())
+    if (!userBackground.isEmpty()
+            && (allowVideo
+                || !LockAppearance::isVideoWallpaper(userBackground)))
         return userBackground;
+    if (!allowVideo) {
+        const QString staticBackground =
+            LockAppearance::userLockWallpaperImage(userName, uid);
+        if (!staticBackground.isEmpty())
+            return staticBackground;
+    }
 
     // 4. GSettings com.deepin.dde.appearance. Only meaningful when this
     //    process runs as the user itself (e.g. the in-session locker), where
@@ -134,7 +143,8 @@ static QString lockBackgroundForUser(const QString& userName, uid_t uid) {
     // 5. Global greeter wallpaper (state.conf) and finally the built-in one.
     qWarning() << "(Frontend) Lock background: No usable user wallpaper for"
         << userName << "; using the greeter wallpaper";
-    return LockAppearance::wallpaper();
+    return allowVideo ? LockAppearance::wallpaper()
+                      : LockAppearance::wallpaperImage();
 }
 
 static QString accountsServiceAvatar(const QString& userName) {
@@ -345,8 +355,8 @@ QString NativeUser::greeterBackgroundPath() const
     // 否则回退到用户锁屏壁纸链（与 lightdm greeter 行为一致，
     // override 文件全局可读，登录界面也能取到）。
     if (LockAppearance::hasConfiguredWallpaper())
-        return LockAppearance::wallpaper();
-    return lockBackgroundForUser(m_userName, m_uid);
+        return LockAppearance::wallpaperImage();
+    return lockBackgroundForUser(m_userName, m_uid, false);
 }
 
 QString NativeUser::lockBackgroundPath() const
@@ -414,8 +424,8 @@ QString ADDomainUser::greeterBackgroundPath() const
 {
     // 与 NativeUser 一致：全局壁纸未显式配置时回退到用户锁屏壁纸链。
     if (LockAppearance::hasConfiguredWallpaper())
-        return LockAppearance::wallpaper();
-    return lockBackgroundForUser(m_userName, m_uid);
+        return LockAppearance::wallpaperImage();
+    return lockBackgroundForUser(m_userName, m_uid, false);
 }
 
 QString ADDomainUser::lockBackgroundPath() const

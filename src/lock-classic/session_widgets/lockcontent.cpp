@@ -342,9 +342,10 @@ QString LockContent::currentBackgroundPath() const
 void LockContent::onGlobalWallpaperChanged(const QString &wallpaper)
 {
     if (m_model->currentType() == SessionBaseModel::AuthType::LightdmType) {
-        // 全局壁纸被清空时（wallpaper 为空）回退到默认的登录壁纸选择逻辑
-        updateBackground(wallpaper.isEmpty() ? currentBackgroundPath()
-                                             : wallpaper);
+        // The pre-session greeter is always static, even when the global lock
+        // wallpaper is a video. Resolve through the greeter's image chain.
+        Q_UNUSED(wallpaper)
+        updateBackground(currentBackgroundPath());
     } else if (m_user) {
         updateBackground(currentBackgroundPath());
     }

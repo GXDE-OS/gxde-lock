@@ -5,7 +5,7 @@
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Qml)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Qml Multimedia)
 qt_standard_project_setup(REQUIRES 6.5)
 
 set(LOCK_NEO_QML_FILES
@@ -22,6 +22,7 @@ set(LOCK_NEO_QML_FILES
     qml/components/UserAvatar.qml
     qml/components/UserSwitcher.qml
     qml/components/VirtualKeyboardPanel.qml
+    qml/components/WallpaperLayer.qml
 )
 
 # Flatten the QML module so LockWindow.qml can reference the components by
@@ -50,6 +51,9 @@ qt_add_qml_module(gxde-lock-neo
     URI Lock
     VERSION 1.0
     QML_FILES ${LOCK_NEO_QML_FILES}
+    SOURCES
+        src/lockvideoitem.h
+        src/lockvideoitem.cpp
 )
 
 set_target_properties(gxde-lock-neo PROPERTIES
@@ -63,6 +67,7 @@ target_link_libraries(gxde-lock-neo PRIVATE
     gxde-lock-common
     Qt6::Quick
     Qt6::Qml
+    Qt6::Multimedia
     LayerShellQt::Interface
     Qt6::WaylandClientPrivate
     X11
@@ -70,6 +75,10 @@ target_link_libraries(gxde-lock-neo PRIVATE
     Xfixes
     Xrandr
 )
+target_include_directories(gxde-lock-neo PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_definitions(gxde-lock-neo PRIVATE LOCK_QML_TYPE_AUTOREGISTER)
 
 install(TARGETS gxde-lock-neo
     BUNDLE DESTINATION .

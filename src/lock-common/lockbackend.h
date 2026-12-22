@@ -62,6 +62,14 @@ class LockBackend : public QObject {
   Q_PROPERTY(int lockMinutes READ LockMinutes NOTIFY LockedOutChanged)
   Q_PROPERTY(QString errorMessage READ ErrorMessage NOTIFY ErrorMessageChanged)
   Q_PROPERTY(QString backgroundUri READ BackgroundUri NOTIFY BackgroundChanged)
+  Q_PROPERTY(bool backgroundIsVideo READ BackgroundIsVideo NOTIFY
+                 BackgroundChanged)
+  Q_PROPERTY(QString backgroundFallbackUri READ BackgroundFallbackUri NOTIFY
+                 BackgroundChanged)
+  Q_PROPERTY(bool mediaPlaybackAllowed READ MediaPlaybackAllowed NOTIFY
+                 MediaPlaybackAllowedChanged)
+  Q_PROPERTY(int wallpaperDisplayMethod READ WallpaperDisplayMethod NOTIFY
+                 WallpaperDisplayMethodChanged)
   Q_PROPERTY(qreal backgroundLuminance READ BackgroundLuminance NOTIFY
                  BackgroundLuminanceChanged)
   Q_PROPERTY(QStringList availableActions READ AvailableActions NOTIFY AvailableActionsChanged)
@@ -93,6 +101,10 @@ class LockBackend : public QObject {
   int LockMinutes() const;
   QString ErrorMessage() const;
   QString BackgroundUri() const;
+  bool BackgroundIsVideo() const;
+  QString BackgroundFallbackUri() const;
+  bool MediaPlaybackAllowed() const;
+  int WallpaperDisplayMethod() const;
   qreal BackgroundLuminance() const;
   QStringList AvailableActions() const;
   QString PendingPowerAction() const;
@@ -123,6 +135,8 @@ class LockBackend : public QObject {
   void LockedOutChanged();
   void ErrorMessageChanged();
   void BackgroundChanged();
+  void MediaPlaybackAllowedChanged();
+  void WallpaperDisplayMethodChanged();
   void BackgroundLuminanceChanged();
   void AvailableActionsChanged();
   void PendingPowerActionChanged();
@@ -148,6 +162,7 @@ class LockBackend : public QObject {
   void onUserListChanged(const QList<std::shared_ptr<User>>& users);
   void onLockChanged(bool locked);
   void onLockBackgroundPathChanged(const QString& path);
+  void onPrepareForSleep(bool enteringSleep);
 
  private:
   void updateAvailableActions();
@@ -180,6 +195,9 @@ class LockBackend : public QObject {
   int lockMinutes_ = 0;
   QString error_message_;
   QString background_uri_;
+  QString background_fallback_uri_;
+  bool background_is_video_ = false;
+  bool media_playback_allowed_ = true;
   qreal background_luminance_ = 0;
   quint64 luminance_generation_ = 0;
   QStringList available_actions_;

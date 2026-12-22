@@ -24,6 +24,10 @@
  */
 
 #include "fullscreenbackground.h"
+#include "lockvideowidget.h"
+#include "lockvideoservice.h"
+#include "LockAppearance.h"
+#include "LockWallpaperSettings.h"
 
 #include <QApplication>
 #include <QScreen>
@@ -36,17 +40,64 @@
 #include <QImageReader>
 #include <QLabel>
 #include <QWindow>
+#include <QPropertyAnimation>
+#include <QDBusConnection>
+#include <QGuiApplication>
 
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrandr.h>
 
 #include <cmath>
+#include <unistd.h>
 
 namespace {
 
 constexpr int kBackgroundFocusDuration = 400;
 constexpr qreal kBackgroundFocusZoom = 0.06;
 constexpr qreal kBackgroundFocusBlurRadius = 28.0;
+
+int currentDisplayMethod()
+{
+    return gxde::lock::LockWallpaperSettings::Instance()->DisplayMethodValue();
+}
+
+QRect unionScreenRect()
+{
+    QRect united;
+    for (QScreen* screen : QGuiApplication::screens()) {
+        if (!screen) continue;
+        const QRect geometry = screen->geometry();
+        united = united.isNull() ? geometry : united.united(geometry);
+    }
+    return united;
+}
+
+QRectF wallpaperTargetRect(const QRectF& canvas, const QSizeF& source,
+                           int displayMethod)
+{
+    if (source.isEmpty()) return canvas;
+    if (displayMethod == 1)  // stretch
+        return canvas;
+    if (displayMethod == 3) {  // centered, native logical size
+        return QRectF(canvas.center().x() - source.width() / 2.0,
+                      canvas.center().y() - source.height() / 2.0,
+                      source.width(), source.height());
+    }
+    if (displayMethod == 2) {  // fit
+        const QSizeF scaled = source.scaled(canvas.size(),
+                                             Qt::KeepAspectRatio);
+        return QRectF(canvas.center().x() - scaled.width() / 2.0,
+                      canvas.center().y() - scaled.height() / 2.0,
+                      scaled.width(), scaled.height());
+    }
+    // Fill and span both fill their canvas preserving the aspect ratio and
+    // crop the overflow. Span differs only in which canvas is used.
+    const QSizeF scaled = source.scaled(canvas.size(),
+                                        Qt::KeepAspectRatioByExpanding);
+    return QRectF(canvas.center().x() - scaled.width() / 2.0,
+                  canvas.center().y() - scaled.height() / 2.0,
+                  scaled.width(), scaled.height());
+}
 
 bool isX11Platform()
 {
@@ -152,6 +203,48 @@ FullscreenBackground::FullscreenBackground(QWidget *parent)
             m_focusBackground->hide();
     });
 
+    m_videoService = gxde::lock::LockVideoService::Instance();
+    m_videoService->registerViewer(this);
+    m_videoWidget = new LockVideoWidget(m_videoService, this);
+    m_videoWidget->hide();
+    m_videoWidget->lower();
+    m_videoWidget->setGeometry(rect());
+    connect(m_videoWidget, &LockVideoWidget::firstFrameReady,
+            this, &FullscreenBackground::onVideoFirstFrame);
+    connect(m_videoService, &gxde::lock::LockVideoService::errorOccurred, this,
+            [this](const QString &message) {
+                if (m_mediaIsVideo
+                    && (m_mediaPath.isEmpty()
+                        || m_videoService->currentSource() == m_mediaPath)) {
+                    showVideoFallback(message);
+                }
+            });
+
+    m_transitionOverlay = new QLabel(this);
+    m_transitionOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_transitionOverlay->setScaledContents(true);
+    m_transitionOverlay->setAlignment(Qt::AlignCenter);
+    m_transitionOverlay->setGeometry(rect());
+    m_transitionOverlay->hide();
+    m_transitionOpacity = new QGraphicsOpacityEffect(m_transitionOverlay);
+    m_transitionOpacity->setOpacity(0.0);
+    m_transitionOverlay->setGraphicsEffect(m_transitionOpacity);
+    m_transitionAnimation = new QPropertyAnimation(
+        m_transitionOpacity, "opacity", this);
+    m_transitionAnimation->setDuration(450);
+    m_transitionAnimation->setStartValue(1.0);
+    m_transitionAnimation->setEndValue(0.0);
+    m_transitionAnimation->setEasingCurve(QEasingCurve::InOutCubic);
+    connect(m_transitionAnimation, &QPropertyAnimation::finished, this,
+            &FullscreenBackground::clearTransitionOverlay);
+
+    QDBusConnection::systemBus().connect(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1"),
+        QStringLiteral("org.freedesktop.login1.Manager"),
+        QStringLiteral("PrepareForSleep"), this,
+        SLOT(onPrepareForSleep(bool)));
+
     // Refer to gxde-dock
     m_screenGeometryRefreshTimer->setSingleShot(true);
     connect(m_screenGeometryRefreshTimer, &QTimer::timeout, this, [this] {
@@ -162,6 +255,56 @@ FullscreenBackground::FullscreenBackground(QWidget *parent)
     m_x11GeometryPollTimer->setInterval(250);
     connect(m_x11GeometryPollTimer, &QTimer::timeout,
             this, &FullscreenBackground::applyScreenGeometry);
+
+    connect(gxde::lock::LockWallpaperSettings::Instance(),
+            &gxde::lock::LockWallpaperSettings::DisplayMethodChanged,
+            this, [this] {
+        refreshForCurrentSize();
+        updateVideoDisplayLayout();
+        update();
+    });
+
+    // Span geometry depends on every output, not just the one this frame
+    // covers. Recompute when any output is added, removed or rearranged.
+    auto watchScreen = [this](QScreen* screen) {
+        if (!screen) return;
+        connect(screen, &QScreen::geometryChanged, this,
+                &FullscreenBackground::refreshForCurrentSize,
+                Qt::UniqueConnection);
+    };
+    for (QScreen* screen : QGuiApplication::screens())
+        watchScreen(screen);
+    connect(qApp, &QGuiApplication::screenAdded, this,
+            [this, watchScreen](QScreen* screen) {
+        watchScreen(screen);
+        refreshForCurrentSize();
+    });
+    connect(qApp, &QGuiApplication::screenRemoved, this,
+            [this](QScreen*) { refreshForCurrentSize(); });
+}
+
+FullscreenBackground::~FullscreenBackground()
+{
+    if (m_videoService)
+        m_videoService->unregisterViewer(this);
+}
+
+void FullscreenBackground::onPrepareForSleep(bool enteringSleep)
+{
+    if (enteringSleep) {
+        m_videoSuspended = true;
+        if (m_mediaIsVideo) {
+            const QImage frame = m_videoWidget->snapshot();
+            if (!frame.isNull()) m_resumeVideoFrame = frame;
+            stopVideoPlayback();
+        }
+        return;
+    }
+    m_videoSuspended = false;
+    if (m_mediaIsVideo && isVisible() && !m_mediaPath.isEmpty()) {
+        startVideoWithSnapshot(m_mediaPath,
+            QPixmap::fromImage(m_resumeVideoFrame));
+    }
 }
 
 bool FullscreenBackground::contentVisible() const
@@ -171,20 +314,39 @@ bool FullscreenBackground::contentVisible() const
 
 void FullscreenBackground::updateBackground(const QPixmap &background)
 {
-    // show old background fade out
-    m_fakeBackground = m_background;
+    QPixmap videoSnapshot;
+    if (m_mediaIsVideo) {
+        videoSnapshot = currentBackgroundSnapshot();
+        stopVideoPlayback();
+        if (m_videoService)
+            m_videoService->setViewerSource(this, QString());
+        m_mediaIsVideo = false;
+        m_mediaPath.clear();
+        m_waitingForVideo = false;
+    }
+
+    m_fadeOutAni->stop();
+    m_fakeBackground = videoSnapshot.isNull() ? m_background : QPixmap();
     m_background = background;
 
     m_backgroundCache = pixmapHandle(m_background);
     m_fakeBackgroundCache = pixmapHandle(m_fakeBackground);
     updateFocusBackground();
 
-    m_fadeOutAni->start();
+    if (!videoSnapshot.isNull()) {
+        showTransitionOverlay(videoSnapshot, true);
+    } else {
+        clearTransitionOverlay();
+        m_fadeOutAni->start();
+    }
 }
 
 void FullscreenBackground::updateBackground(const QString &file)
 {
     const QUrl url(file);
+    const QString local = url.isLocalFile() ? url.path() : file;
+    if (LockAppearance::isVideoWallpaper(local))
+        return updateVideoBackground(local);
     if (url.isLocalFile())
         return updateBackground(url.path());
 
@@ -202,6 +364,171 @@ void FullscreenBackground::updateBackground(const QString &file)
 
     QImageReader reader(m_bgPath);
     updateBackground(QPixmap::fromImageReader(&reader));
+}
+
+QPixmap FullscreenBackground::currentBackgroundSnapshot() const
+{
+    if (m_mediaIsVideo && m_videoWidget && m_videoWidget->isVisible()) {
+        const QImage frame = m_videoWidget->snapshot();
+        if (!frame.isNull()) return QPixmap::fromImage(frame);
+    }
+    if (!m_backgroundCache.isNull()) return m_backgroundCache;
+    return m_background;
+}
+
+void FullscreenBackground::stopVideoPlayback()
+{
+    m_waitingForVideo = false;
+    if (m_videoService)
+        m_videoService->setViewerActive(this, false);
+    if (m_videoWidget)
+        m_videoWidget->hide();
+}
+
+void FullscreenBackground::updateVideoDisplayLayout()
+{
+    if (!m_videoWidget) return;
+    const QRect screenRect = m_screen ? m_screen->geometry() : geometry();
+    const QRect unionRect = unionScreenRect();
+    m_videoWidget->setDisplayLayout(currentDisplayMethod(), screenRect,
+                                    unionRect);
+}
+
+void FullscreenBackground::showTransitionOverlay(
+    const QPixmap &pixmap, bool animate)
+{
+    if (pixmap.isNull() || !m_transitionOverlay) return;
+
+    m_transitionAnimation->stop();
+    m_transitionOpacity->setOpacity(1.0);
+    m_transitionOverlay->setPixmap(pixmap);
+    m_transitionOverlay->setGeometry(rect());
+    m_transitionOverlay->show();
+    m_transitionOverlay->raise();
+    if (m_content) m_content->raise();
+    if (animate) fadeTransitionOverlay();
+}
+
+void FullscreenBackground::fadeTransitionOverlay()
+{
+    if (!m_transitionOverlay || !m_transitionOverlay->isVisible()) return;
+    m_transitionAnimation->stop();
+    m_transitionOpacity->setOpacity(1.0);
+    m_transitionAnimation->start();
+}
+
+void FullscreenBackground::clearTransitionOverlay()
+{
+    if (!m_transitionOverlay) return;
+    m_transitionOverlay->hide();
+    m_transitionOverlay->clear();
+    m_transitionOpacity->setOpacity(0.0);
+}
+
+void FullscreenBackground::startVideoWithSnapshot(
+    const QString &path, const QPixmap &snapshot)
+{
+    if (path.isEmpty()) return;
+
+    if (!isVisible() || m_videoSuspended) {
+        if (!snapshot.isNull()) m_resumeVideoFrame = snapshot.toImage();
+        return;
+    }
+
+    if (!snapshot.isNull())
+        showTransitionOverlay(snapshot, false);
+    else
+        clearTransitionOverlay();
+
+    m_videoWidget->setGeometry(rect());
+    m_videoWidget->hide();
+    updateVideoDisplayLayout();
+    m_waitingForVideo = true;
+    m_videoWidget->setSource(path);
+    m_videoService->setViewerSource(this, path);
+    m_videoService->setViewerActive(this, true);
+}
+
+void FullscreenBackground::updateVideoBackground(const QString &file)
+{
+    if (m_mediaIsVideo && m_mediaPath == file) {
+        if (isVisible() && !m_videoSuspended
+            && (!m_videoWidget->isVisible()
+                || m_videoService->currentSource() != file)) {
+            startVideoWithSnapshot(file,
+                QPixmap::fromImage(m_resumeVideoFrame));
+        }
+        return;
+    }
+
+    const QPixmap transition = currentBackgroundSnapshot();
+    stopVideoPlayback();
+    m_fadeOutAni->stop();
+    m_fakeBackground = QPixmap();
+    m_mediaIsVideo = true;
+    m_mediaPath = file;
+    m_bgPath = file;
+    m_focusBackground->hide();
+    startVideoWithSnapshot(file, transition);
+}
+
+void FullscreenBackground::onVideoFirstFrame()
+{
+    if (!m_mediaIsVideo || !m_waitingForVideo || !isVisible())
+        return;
+    m_waitingForVideo = false;
+    m_videoWidget->setGeometry(rect());
+    m_videoWidget->show();
+    m_videoWidget->lower();
+    if (m_transitionOverlay && m_transitionOverlay->isVisible()) {
+        m_transitionOverlay->raise();
+        fadeTransitionOverlay();
+    }
+    if (m_content) m_content->raise();
+    update();
+}
+
+QPixmap FullscreenBackground::videoFallbackPixmap() const
+{
+    QString path = LockAppearance::lockWallpaperGreeterImage(getuid());
+    if (LockAppearance::wallpaperKind(path)
+            != LockAppearance::WallpaperKind::Image) {
+        path = LockAppearance::wallpaper();
+    }
+    if (LockAppearance::wallpaperKind(path)
+            != LockAppearance::WallpaperKind::Image) {
+        path = LockAppearance::gxdeDefaultWallpaper();
+    }
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QImage image = reader.read();
+    if (!image.isNull()) return QPixmap::fromImage(image);
+    return QPixmap();
+}
+
+void FullscreenBackground::showVideoFallback(const QString &reason)
+{
+    if (!m_mediaIsVideo) return;
+    qWarning() << "(Lock) video wallpaper failed, using static fallback:"
+               << reason;
+
+    const QPixmap snapshot = currentBackgroundSnapshot();
+    stopVideoPlayback();
+    if (m_videoService)
+        m_videoService->setViewerSource(this, QString());
+    m_mediaIsVideo = false;
+    m_mediaPath.clear();
+    m_waitingForVideo = false;
+    m_fadeOutAni->stop();
+    m_fakeBackground = QPixmap();
+    m_background = videoFallbackPixmap();
+    m_backgroundCache = pixmapHandle(m_background);
+    m_focusBackground->hide();
+    updateFocusBackground();
+    if (!snapshot.isNull())
+        showTransitionOverlay(snapshot, true);
+    else
+        update();
 }
 
 void FullscreenBackground::setScreen(QScreen *screen)
@@ -360,12 +687,25 @@ void FullscreenBackground::showEvent(QShowEvent *event)
     if (isX11Platform())
         m_x11GeometryPollTimer->start();
 
+    if (m_mediaIsVideo && !m_videoSuspended && !m_mediaPath.isEmpty()
+            && (!m_videoWidget->isVisible()
+                || m_videoService->currentSource() != m_mediaPath)) {
+        startVideoWithSnapshot(m_mediaPath,
+            QPixmap::fromImage(m_resumeVideoFrame));
+    }
+
     return QWidget::showEvent(event);
 }
 
 void FullscreenBackground::hideEvent(QHideEvent *event)
 {
     m_x11GeometryPollTimer->stop();
+    if (m_mediaIsVideo && m_videoWidget) {
+        const QImage frame = m_videoWidget->snapshot();
+        if (!frame.isNull()) m_resumeVideoFrame = frame;
+        stopVideoPlayback();
+        clearTransitionOverlay();
+    }
     return QWidget::hideEvent(event);
 }
 
@@ -375,19 +715,37 @@ const QPixmap FullscreenBackground::pixmapHandle(const QPixmap &pixmap)
         ? m_screen->devicePixelRatio()
         : devicePixelRatioF();
     const QSize trueSize = (QSizeF(size()) * pixelRatio).toSize();
-    QPixmap pix = pixmap.scaled(trueSize,
-                                Qt::KeepAspectRatioByExpanding,
-                                Qt::SmoothTransformation);
+    QPixmap rendered(trueSize);
+    if (rendered.isNull()) return rendered;
+    rendered.setDevicePixelRatio(pixelRatio);
+    rendered.fill(Qt::black);
 
-    pix = pix.copy(QRect((pix.width() - trueSize.width()) / 2,
-                         (pix.height() - trueSize.height()) / 2,
-                         trueSize.width(),
-                         trueSize.height()));
+    if (pixmap.isNull()) return rendered;
+    const int method = currentDisplayMethod();
+    QRectF canvas(0, 0, width(), height());
+    if (method == 4) {
+        const QRect screenRect = m_screen ? m_screen->geometry() : geometry();
+        const QRect unionRect = unionScreenRect();
+        if (screenRect.isValid() && unionRect.isValid()
+                && !unionRect.isEmpty()) {
+            canvas = QRectF(QPointF(unionRect.topLeft() - screenRect.topLeft()),
+                            unionRect.size());
+        }
+    }
+
+    const qreal sourceDpr = pixmap.devicePixelRatio() > 0
+        ? pixmap.devicePixelRatio() : 1.0;
+    const QSizeF sourceSize(pixmap.width() / sourceDpr,
+                            pixmap.height() / sourceDpr);
+    const QRectF target = wallpaperTargetRect(canvas, sourceSize, method);
+
+    QPainter painter(&rendered);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setClipRect(rect());
+    painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
 
     // Preserve the target output's native pixel density while painting in logical coordinates.
-    pix.setDevicePixelRatio(pixelRatio);
-
-    return pix;
+    return rendered;
 }
 
 void FullscreenBackground::setBackgroundFocusProgress(qreal progress)
@@ -400,7 +758,8 @@ void FullscreenBackground::setBackgroundFocusProgress(qreal progress)
 
 void FullscreenBackground::updateFocusBackground()
 {
-    if (m_backgroundCache.isNull() || qFuzzyIsNull(m_focusProgress)) {
+    if (m_mediaIsVideo || m_backgroundCache.isNull()
+            || qFuzzyIsNull(m_focusProgress)) {
         m_focusBackground->hide();
         return;
     }
@@ -424,6 +783,14 @@ void FullscreenBackground::refreshForCurrentSize()
         m_content->resize(size());
     m_backgroundCache = pixmapHandle(m_background);
     m_fakeBackgroundCache = pixmapHandle(m_fakeBackground);
+    if (m_videoWidget) {
+        m_videoWidget->setGeometry(rect());
+        updateVideoDisplayLayout();
+        if (m_mediaIsVideo && m_videoWidget->isVisible())
+            m_videoWidget->lower();
+    }
+    if (m_transitionOverlay)
+        m_transitionOverlay->setGeometry(rect());
     updateFocusBackground();
     update();
 }
