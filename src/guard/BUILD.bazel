@@ -12,6 +12,7 @@ qt_cc_binary(
         "lock_guard.cc",
         "lock_guard.h",
         "main.cc",
+        "notice_result.h",
         "notice_window.cc",
         "notice_window.h",
     ],

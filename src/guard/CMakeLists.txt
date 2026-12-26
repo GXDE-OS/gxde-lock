@@ -14,6 +14,7 @@ add_executable(gxde-lock-guard
     lock_guard.h
     broken_notice.cc
     broken_notice.h
+    notice_result.h
     notice_window.cc
     notice_window.h
     "${CMAKE_SOURCE_DIR}/src/common/LockState.cpp"

@@ -18,6 +18,7 @@
 #include <QTest>
 
 #include "lock_guard.h"
+#include "notice_result.h"
 
 // A locker that exits with status 0 used to make the guard stop supervising
 // unconditionally. That is only correct for one-shot requests, or when another
@@ -31,6 +32,7 @@ class GuardDecisionTest : public QObject {
   void OneShotRequestEndsGuard();
   void DaemonKeepsRunningWithoutOwner();
   void DaemonStopsWhenAnotherLockerOwnsSession();
+  void NoticeExitStatuses();
 };
 
 void GuardDecisionTest::OneShotRequestEndsGuard() {
@@ -44,6 +46,17 @@ void GuardDecisionTest::DaemonKeepsRunningWithoutOwner() {
 
 void GuardDecisionTest::DaemonStopsWhenAnotherLockerOwnsSession() {
   QVERIFY(gxde::lock::LockGuard::CleanExitEndsGuard(true, true));
+}
+
+void GuardDecisionTest::NoticeExitStatuses() {
+  using Exit = gxde::lock::LockGuard::NoticeExit;
+  QVERIFY(gxde::lock::LockGuard::ClassifyNoticeExit(0) == Exit::kUnlocked);
+  QVERIFY(gxde::lock::LockGuard::ClassifyNoticeExit(
+              gxde::lock::kNoticeRetryExitCode << 8) == Exit::kRetry);
+  QVERIFY(gxde::lock::LockGuard::ClassifyNoticeExit(1 << 8) ==
+          Exit::kCrashed);
+  QVERIFY(gxde::lock::LockGuard::ClassifyNoticeExit(1) == Exit::kCrashed);
+  QVERIFY(gxde::lock::LockGuard::ClassifyNoticeExit(9) == Exit::kCrashed);
 }
 
 QTEST_GUILESS_MAIN(GuardDecisionTest)

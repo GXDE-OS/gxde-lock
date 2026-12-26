@@ -352,6 +352,13 @@
         </message>
     </context>
     <context>
+        <name>gxde::lock::NoticeWindow</name>
+        <message>
+            <source>Retry lock screen</source>
+            <translation>Reintentar pantalla de bloqueo</translation>
+        </message>
+    </context>
+    <context>
         <name>style</name>
         <message>
             <source>Backspace</source>

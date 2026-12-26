@@ -348,6 +348,13 @@
         </message>
     </context>
     <context>
+        <name>gxde::lock::NoticeWindow</name>
+        <message>
+            <source>Retry lock screen</source>
+            <translation>重试锁屏</translation>
+        </message>
+    </context>
+    <context>
         <name>style</name>
         <message>
             <source>Backspace</source>

@@ -85,7 +85,10 @@ Key facts:
   abandoned lock), otherwise with `--daemon`. Three crashes within 60 s while
   locked switch to `gxde-lock-guard --notice`, which holds the lock and
   explains `loginctl unlock-session`; it exits after logind `Unlock` or
-  SIGUSR1, and the guard restarts the daemon.
+  SIGUSR1, and the guard restarts the daemon. The notice's **Retry lock
+  screen** button exits with a retry status instead, and the guard starts the
+  locker again in locked mode (for a crash that was only transient, such as a
+  disconnected display).
 - A style change while locked is deferred until unlock; the locker then
   releases its D-Bus names (and neo's instance lock) and execs the other binary
   with `--daemon`.

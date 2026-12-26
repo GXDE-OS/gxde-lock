@@ -32,7 +32,8 @@ namespace gxde::lock {
 // compositor keeps it locked and nothing can unlock it), so the guard starts
 // a replacement that takes the lock over at once. When the locker keeps
 // crashing, the guard holds the lock with a minimal notice instead, which
-// tells the user how to unlock from a text console.
+// tells the user how to unlock from a text console or to try the lock screen
+// again.
 class LockGuard {
  public:
   // |locker| is started with |args|; |notice| is the command that shows the
@@ -49,6 +50,12 @@ class LockGuard {
   // after a crash), so the guard must restart it instead of giving up.
   // Exposed for unit tests.
   static bool CleanExitEndsGuard(bool daemon_requested, bool session_owned);
+
+  // What the crash notice's exit status means to the guard: the session was
+  // unlocked, the user asked for the lock screen again, or the notice itself
+  // died.
+  enum class NoticeExit { kUnlocked, kRetry, kCrashed };
+  static NoticeExit ClassifyNoticeExit(int status);
 
  private:
   enum class Mode { kAsRequested, kDaemon, kLocked, kNotice };

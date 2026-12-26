@@ -33,6 +33,7 @@
 #include <QDebug>
 
 #include "LockState.h"
+#include "notice_result.h"
 
 namespace gxde::lock {
 
@@ -142,6 +143,15 @@ bool LockGuard::CleanExitEndsGuard(bool daemon_requested, bool session_owned) {
   return session_owned;
 }
 
+LockGuard::NoticeExit LockGuard::ClassifyNoticeExit(int status) {
+  if (WIFEXITED(status)) {
+    const int code = WEXITSTATUS(status);
+    if (code == 0) return NoticeExit::kUnlocked;
+    if (code == kNoticeRetryExitCode) return NoticeExit::kRetry;
+  }
+  return NoticeExit::kCrashed;
+}
+
 bool LockGuard::SessionOwned() {
   QDBusConnectionInterface* bus = QDBusConnection::sessionBus().interface();
   return bus && bus->isServiceRegistered(QStringLiteral("top.gxde.Lock"));
@@ -167,15 +177,27 @@ int LockGuard::Run() {
 
     const bool clean = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     if (mode == Mode::kNotice) {
-      if (clean) {
-        // The notice only exits cleanly after the session was unlocked.
-        qInfo() << "(Guard) Session unlocked from the crash notice;"
-                   " restarting the locker.";
-        MarkSessionLocked(false);
-        crashes_ms_.clear();
-        notice_failures = 0;
-        mode = Mode::kDaemon;
-        continue;
+      switch (ClassifyNoticeExit(status)) {
+        case NoticeExit::kUnlocked:
+          // The notice only exits cleanly after the session was unlocked.
+          qInfo() << "(Guard) Session unlocked from the crash notice;"
+                     " restarting the locker.";
+          MarkSessionLocked(false);
+          crashes_ms_.clear();
+          notice_failures = 0;
+          mode = Mode::kDaemon;
+          continue;
+        case NoticeExit::kRetry:
+          // The user asked for the lock screen again (for example after
+          // reconnecting a display). Start it locked at once, as after any
+          // other crash while locked.
+          qInfo() << "(Guard) Retrying the lock screen at the user's request.";
+          crashes_ms_.clear();
+          notice_failures = 0;
+          mode = Mode::kLocked;
+          continue;
+        case NoticeExit::kCrashed:
+          break;
       }
       qCritical() << "(Guard) Crash notice" << DescribeStatus(status);
       if (++notice_failures >= kNoticeAttempts) {

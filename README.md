@@ -102,7 +102,10 @@ one that takes the lock over at once (on Wayland the compositor keeps the
 session locked in the meantime). After three crashes within a minute it shows
 a plain notice instead, like Plasma does: switch to a text console, log in and
 run the `loginctl unlock-session <id>` (or `kill -USR1 <pid>`) command it
-displays, then switch back. There is deliberately no unlock shortcut.
+displays, then switch back. If only the display was disconnected or the crash
+was transient, select **Retry lock screen** on the notice instead; the guard
+starts the lock screen again at once. There is deliberately no unlock
+shortcut.
 
 #### Compositor requirements
 On Wayland, recovery depends on the compositor:

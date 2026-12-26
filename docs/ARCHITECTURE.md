@@ -28,7 +28,11 @@ while locked), the guard starts a new one that locks at once; on Wayland the
 new ext-session-lock client replaces the abandoned lock. After three crashes
 in a minute it runs itself with `--notice`: a raster-only lock surface that
 explains how to unlock from a text console with `loginctl unlock-session`
-(or SIGUSR1) and then hands control back to a fresh locker.
+(or SIGUSR1) and then hands control back to a fresh locker. The notice also
+has a retry button for a crash that was only transient (a disconnected
+display, for example); pressing it exits with a distinct status so the guard
+immediately starts the lock screen again in locked mode instead of treating
+the session as unlocked.
 
 ## Authentication
 `SDDM::Auth` starts `gxde-lock-auth-helper` as the session user and talks to it

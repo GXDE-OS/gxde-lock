@@ -18,25 +18,44 @@
 #ifndef SRC_GUARD_NOTICE_WINDOW_H_
 #define SRC_GUARD_NOTICE_WINDOW_H_
 
+#include <QFont>
+#include <QRectF>
 #include <QRasterWindow>
 #include <QString>
 
 namespace gxde::lock {
 
 // One output's worth of the crash notice: a dark full-screen surface with the
-// unlock instructions. Raster painting only, so it works where the regular
-// lock screens' GPU or QML stack is what keeps crashing.
+// unlock instructions and a button that asks the guard to run the lock screen
+// again. Raster painting only, so it works where the regular lock screens' GPU
+// or QML stack is what keeps crashing.
 class NoticeWindow : public QRasterWindow {
   Q_OBJECT
 
  public:
   explicit NoticeWindow(QString text);
 
+ Q_SIGNALS:
+  void retryRequested();
+
  protected:
   void paintEvent(QPaintEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
 
  private:
+  struct Layout {
+    QRectF text;
+    QRectF button;
+    QFont text_font;
+    QFont button_font;
+  };
+
+  Layout ComputeLayout() const;
+  bool OnButton(const QPointF& position) const;
+
   const QString text_;
+  bool pressed_ = false;
 };
 
 }  // namespace gxde::lock

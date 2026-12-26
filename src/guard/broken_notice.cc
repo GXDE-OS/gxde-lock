@@ -32,6 +32,7 @@
 #include <QStringList>
 #include <QTimer>
 
+#include "notice_result.h"
 #include "notice_window.h"
 #include "waylandsessionlock.h"
 
@@ -77,7 +78,7 @@ BrokenNotice::BrokenNotice(QObject* parent)
       while (read(g_unlock_pipe[0], &byte, 1) > 0) {
       }
       qInfo() << "(Notice) Unlock requested by SIGUSR1.";
-      Finish();
+      Finish(0);
     });
     struct sigaction action {};
     action.sa_handler = OnUnlockSignal;
@@ -87,7 +88,7 @@ BrokenNotice::BrokenNotice(QObject* parent)
   }
   connect(&logind_, &LogindSession::UnlockRequested, this, [this] {
     qInfo() << "(Notice) Unlock requested through logind.";
-    Finish();
+    Finish(0);
   });
 }
 
@@ -113,9 +114,9 @@ bool BrokenNotice::Start() {
               QCoreApplication::exit(2);
             });
     connect(session_lock_.get(), &WaylandSessionLockIntegration::unlocked,
-            this, [] {
+            this, [this] {
               RoundtripWayland();
-              QCoreApplication::quit();
+              QCoreApplication::exit(exit_code_);
             });
     // Take the abandoned lock over even while no output is connected.
     session_lock_->ensureLock();
@@ -175,8 +176,13 @@ void BrokenNotice::AddScreen(QScreen* screen) {
     delete window;
     return;
   }
+  connect(window, &NoticeWindow::retryRequested, this, &BrokenNotice::Retry);
   windows_.insert(screen, window);
   window->show();
+  // An output that appears while the notice is already showing (for example
+  // an HDMI cable plugged back in) must be covered by the same input grab as
+  // the outputs that were there at start-up.
+  if (use_x11_) GrabX11Input();
 }
 
 void BrokenNotice::RemoveScreen(QScreen* screen) {
@@ -191,8 +197,13 @@ void BrokenNotice::GrabX11Input() {
   const Window window = static_cast<Window>(windows_.cbegin().value()->winId());
   const int keyboard = XGrabKeyboard(display, window, True, GrabModeAsync,
                                      GrabModeAsync, CurrentTime);
-  const int pointer = XGrabPointer(display, window, True, 0, GrabModeAsync,
-                                   GrabModeAsync, None, None, CurrentTime);
+  // Qt delivers pointer input through XInput2 even while a core grab is
+  // active, but select the button events as well so the notice's button also
+  // works with a server that reports the grab as core events.
+  const int pointer = XGrabPointer(
+      display, window, True,
+      ButtonPressMask | ButtonReleaseMask | PointerMotionMask, GrabModeAsync,
+      GrabModeAsync, None, None, CurrentTime);
   XFlush(display);
   if (keyboard == GrabSuccess && pointer == GrabSuccess) {
     grab_attempts_ = 0;
@@ -205,17 +216,25 @@ void BrokenNotice::GrabX11Input() {
   }
 }
 
-void BrokenNotice::Finish() {
+void BrokenNotice::Retry() {
+  qInfo() << "(Notice) Retry requested by the user.";
+  Finish(kNoticeRetryExitCode);
+}
+
+void BrokenNotice::Finish(int exit_code) {
   if (finishing_) return;
   finishing_ = true;
-  logind_.SetLockedHint(false);
+  exit_code_ = exit_code;
+  // A retry keeps the session locked while the guard swaps in the lock
+  // screen, so only an unlock clears the hint.
+  if (exit_code == 0) logind_.SetLockedHint(false);
 
   if (session_lock_) {
     // unlock() returns false until the compositor confirmed the lock; the
     // unlocked() handler finishes the job then.
     if (session_lock_->unlock()) {
       RoundtripWayland();
-      QCoreApplication::quit();
+      QCoreApplication::exit(exit_code_);
     }
     return;
   }
@@ -225,7 +244,7 @@ void BrokenNotice::Finish() {
     XUngrabPointer(display, CurrentTime);
     XFlush(display);
   }
-  QCoreApplication::quit();
+  QCoreApplication::exit(exit_code_);
 }
 
 }  // namespace gxde::lock

@@ -36,8 +36,9 @@ class NoticeWindow;
 
 // Holds the session lock after the lock screen kept crashing, the way Plasma
 // does: no password prompt, only instructions to unlock from a text console
-// with `loginctl unlock-session` (or SIGUSR1 to this process). Covers every
-// output and follows hotplug like the lock screens.
+// with `loginctl unlock-session` (or SIGUSR1 to this process) and a button
+// that asks the guard to run the lock screen again. Covers every output and
+// follows hotplug like the lock screens.
 class BrokenNotice : public QObject {
   Q_OBJECT
 
@@ -54,10 +55,14 @@ class BrokenNotice : public QObject {
   void AddScreen(QScreen* screen);
   void RemoveScreen(QScreen* screen);
   void GrabX11Input();
-  void Finish();
+  void Retry();
+  // |exit_code| tells the guard which of the two requests this is: unlock the
+  // session (0) or try the lock screen again (kNoticeRetryExitCode).
+  void Finish(int exit_code);
 
   const bool use_x11_;
   bool finishing_ = false;
+  int exit_code_ = 0;
   int grab_attempts_ = 0;
   LogindSession logind_;
   std::unique_ptr<WaylandSessionLockIntegration> session_lock_;

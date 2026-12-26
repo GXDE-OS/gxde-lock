@@ -24,12 +24,14 @@
 #include "LockTranslations.h"
 #include "broken_notice.h"
 #include "lock_guard.h"
+#include "notice_result.h"
 
 namespace {
 
 // --notice: hold the session lock with the crash notice until the session is
-// unlocked through logind or SIGUSR1. Exit status 0 means unlocked (or
-// nothing to hold).
+// unlocked through logind or SIGUSR1, or the user asks to try the lock screen
+// again. Exit status 0 means unlocked (or nothing to hold);
+// gxde::lock::kNoticeRetryExitCode means the user asked for the lock screen.
 int RunNotice(int argc, char* argv[]) {
   QGuiApplication app(argc, argv);
   app.setApplicationName(QStringLiteral("gxde-lock-guard"));
