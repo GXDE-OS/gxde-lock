@@ -1,3 +1,12 @@
+gxde-lock (2.0.0-gxde10) unstable; urgency=medium
+
+  * 崩溃提示新增“重试锁屏”按钮：显示器重新接入或崩溃只是暂时故障时，
+    可直接重试拉起锁屏，无需切换到 TTY 执行 loginctl unlock-session；
+    X11 下同时补抓热插拔新增屏幕的输入。
+  * 更新六种语言的翻译与文档。
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 26 Dec 2026 11:29:39 +0800
+
 gxde-lock (2.0.0-gxde9) unstable; urgency=medium
 
   * 锁屏壁纸支持本地视频：现代 QML 与经典锁屏均可循环静音播放视频，
